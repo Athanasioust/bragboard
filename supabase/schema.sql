@@ -40,7 +40,7 @@ create table if not exists public.players (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   color text not null default '#8b5cf6',
-  emoji text not null default '🎲',
+  emoji text not null default '🎲', -- unused: the app no longer reads or writes it (kept for old data and imports)
   archived boolean not null default false,
   created_at timestamptz not null default now()
 );

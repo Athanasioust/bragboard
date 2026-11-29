@@ -16,7 +16,8 @@ export interface Player {
   id: string
   name: string
   color: string
-  emoji: string
+  /** Unused by the UI. The column stays in the database; kept optional so old exports still import. */
+  emoji?: string
   archived: boolean
   created_at: string
 }

@@ -24,11 +24,11 @@ export function demoData(): AppData {
   const created = '2025-01-01T00:00:00Z'
 
   const players: Player[] = [
-    { id: 'p1', name: 'Alex', color: '#8b5cf6', emoji: '🦊', archived: false, created_at: created },
-    { id: 'p2', name: 'Sam', color: '#22c55e', emoji: '🐸', archived: false, created_at: created },
-    { id: 'p3', name: 'Jordan', color: '#f59e0b', emoji: '🦁', archived: false, created_at: created },
-    { id: 'p4', name: 'Riley', color: '#06b6d4', emoji: '🐙', archived: false, created_at: created },
-    { id: 'p5', name: 'Casey', color: '#ec4899', emoji: '🦄', archived: false, created_at: created },
+    { id: 'p1', name: 'Alex', color: '#8b5cf6', archived: false, created_at: created },
+    { id: 'p2', name: 'Sam', color: '#22c55e', archived: false, created_at: created },
+    { id: 'p3', name: 'Jordan', color: '#f59e0b', archived: false, created_at: created },
+    { id: 'p4', name: 'Riley', color: '#06b6d4', archived: false, created_at: created },
+    { id: 'p5', name: 'Casey', color: '#ec4899', archived: false, created_at: created },
   ]
   const clankFields: Game['custom_fields'] = [
     { key: 'escaped', label: 'Escaped', type: 'boolean' },

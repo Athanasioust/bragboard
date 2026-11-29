@@ -208,7 +208,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
     return {
       savePlayer(p: Partial<Player> & { name: string }) {
         setData((d) => {
-          const row = { name: p.name.trim(), color: p.color ?? '#8b5cf6', emoji: p.emoji ?? '🎲', archived: p.archived ?? false }
+          const row = { name: p.name.trim(), color: p.color ?? '#8b5cf6', archived: p.archived ?? false }
           return p.id
             ? { ...d, players: d.players.map((x) => (x.id === p.id ? { ...x, ...row } : x)) }
             : { ...d, players: [...d.players, { id: uid(), created_at: now(), ...row }] }
@@ -262,7 +262,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       async savePlayer(p) {
         if (!supabase) return demo.savePlayer(p)
         const db = requireDb()
-        const row = { name: p.name.trim(), color: p.color, emoji: p.emoji, archived: p.archived ?? false }
+        // emoji is deliberately not written: the column keeps its database default.
+        const row = { name: p.name.trim(), color: p.color, archived: p.archived ?? false }
         if (p.id) check(await db.from('players').update(row).eq('id', p.id))
         else check(await db.from('players').insert(row))
         await refresh()

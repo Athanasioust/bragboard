@@ -2,7 +2,7 @@ import { computeResults } from './scoring'
 import type { AppData, Game, Player, ScoringType, Session } from './types'
 
 export function player(id: string): Player {
-  return { id, name: id.toUpperCase(), color: '#888888', emoji: 'x', archived: false, created_at: '2025-01-01' }
+  return { id, name: id.toUpperCase(), color: '#888888', archived: false, created_at: '2025-01-01' }
 }
 
 export function game(id: string, scoring_type: ScoringType = 'high_wins', custom_fields: Game['custom_fields'] = []): Game {

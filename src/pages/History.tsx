@@ -78,7 +78,7 @@ export default function History() {
             <select className="input" value={playerId} onChange={(e) => setPlayerId(e.target.value)}>
               <option value="">Everyone</option>
               {data.players.map((p) => (
-                <option key={p.id} value={p.id}>{p.emoji} {p.name}</option>
+                <option key={p.id} value={p.id}>{p.name}</option>
               ))}
             </select>
           </label>
@@ -109,7 +109,7 @@ export default function History() {
               <h2 className="muted mb-2 text-xs font-bold uppercase tracking-wider">
                 {formatDate(`${g.month}-01`, { month: 'long', year: 'numeric' })}
               </h2>
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {g.items.map((s) => (
                   <SessionCard key={s.id} session={s} />
                 ))}

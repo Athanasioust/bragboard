@@ -3,11 +3,6 @@ export const PLAYER_COLORS = [
   '#06b6d4', '#3b82f6', '#6366f1', '#8b5cf6', '#d946ef', '#ec4899',
 ]
 
-export const PLAYER_EMOJIS = [
-  '🦊', '🐻', '🐼', '🐸', '🦁', '🐯', '🐙', '🦄', '🐲', '🦉', '🐧', '🐢',
-  '👑', '🎩', '🧙', '🥷', '🤖', '👽', '💀', '🔥', '⚡', '🌈', '🍕', '🎲',
-]
-
 /** Pick readable text color for a background. */
 export function contrastText(hex: string) {
   const h = hex.replace('#', '')

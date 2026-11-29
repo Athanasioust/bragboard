@@ -1,22 +1,25 @@
 import { useEffect, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import type { Player } from '../lib/types'
-import { withAlpha } from '../lib/colors'
+import { contrastText } from '../lib/colors'
 
-export function Avatar({ player, size = 36 }: { player: Pick<Player, 'emoji' | 'color'> | undefined; size?: number }) {
+/** First letter of a name, uppercased ("stelios" -> "S"). Handles accents and emoji safely. */
+export function initial(name: string | undefined) {
+  const first = Array.from((name ?? '').trim())[0]
+  return first ? first.toLocaleUpperCase() : '?'
+}
+
+/** Round avatar in the player's color with the first letter of their name. */
+export function Avatar({ player, size = 36 }: { player: Pick<Player, 'name' | 'color'> | undefined; size?: number }) {
   const color = player?.color ?? '#64748b'
   return (
     <span
-      className="inline-flex shrink-0 items-center justify-center rounded-full"
-      style={{
-        width: size,
-        height: size,
-        fontSize: size * 0.55,
-        background: withAlpha(color, 0.22),
-        boxShadow: `inset 0 0 0 2px ${color}`,
-      }}
+      aria-hidden="true"
+      className="inline-flex shrink-0 items-center justify-center rounded-full font-extrabold leading-none select-none"
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.46), background: color, color: contrastText(color) }}
     >
-      {player?.emoji ?? '?'}
+      {initial(player?.name)}
     </span>
   )
 }
@@ -25,7 +28,7 @@ export function PlayerTag({ player, size = 28, className = '' }: { player: Playe
   return (
     <span className={`inline-flex min-w-0 items-center gap-2 ${className}`}>
       <Avatar player={player} size={size} />
-      <span className="truncate font-semibold" style={{ color: player?.color }}>
+      <span className="min-w-0 truncate font-semibold" style={{ color: player?.color }} title={player?.name}>
         {player?.name ?? 'Unknown'}
       </span>
     </span>
@@ -62,7 +65,9 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
     return () => window.removeEventListener('keydown', onKey)
   }, [open, onClose])
   if (!open) return null
-  return (
+  // Portal to <body>: page wrappers animate with transforms, which would otherwise
+  // trap the dialog's z-index below the fixed bottom nav.
+  return createPortal(
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm sm:items-center" onClick={onClose}>
       <div
         role="dialog"
@@ -79,7 +84,8 @@ export function Modal({ open, onClose, title, children }: { open: boolean; onClo
         </div>
         {children}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
 

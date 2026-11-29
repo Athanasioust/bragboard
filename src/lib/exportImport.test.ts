@@ -15,6 +15,19 @@ describe('export / import', () => {
     expect(parsed.session_players).toHaveLength(2)
   })
 
+  it('still imports older files whose players have an emoji', () => {
+    const p = toExportPayload(data)
+    const withEmoji = { ...p, players: p.players.map((pl) => ({ ...pl, emoji: '🦊' })) }
+    const parsed = parseImport(JSON.stringify(withEmoji))
+    expect(parsed.players).toHaveLength(2)
+    expect(parsed.players[0].name).toBe('A')
+  })
+
+  it('imports files whose players have no emoji at all', () => {
+    const parsed = parseImport(JSON.stringify(toExportPayload(data)))
+    expect(parsed.players.every((pl) => !('emoji' in pl))).toBe(true)
+  })
+
   it('rejects files that are not Bragboard exports', () => {
     expect(() => parseImport('not json')).toThrow(/valid JSON/)
     expect(() => parseImport('{"foo":1}')).toThrow(/not a Bragboard/)
