@@ -1,0 +1,43 @@
+import { describe, expect, it } from 'vitest'
+import { parseImport, previewImport, sessionsToCsv, toExportPayload } from './exportImport'
+import { appData, day, game, player, session } from './testUtils'
+
+const g = game('g1', 'high_wins')
+const data = appData([player('a'), player('b')], [g], [session(g, day(0), { a: 10, b: 5 })])
+data.sessions[0].notes = 'Close, "really" close'
+
+describe('export / import', () => {
+  it('round-trips through JSON', () => {
+    const json = JSON.stringify(toExportPayload(data))
+    const parsed = parseImport(json)
+    expect(parsed.players).toHaveLength(2)
+    expect(parsed.sessions).toHaveLength(1)
+    expect(parsed.session_players).toHaveLength(2)
+  })
+
+  it('rejects files that are not Bragboard exports', () => {
+    expect(() => parseImport('not json')).toThrow(/valid JSON/)
+    expect(() => parseImport('{"foo":1}')).toThrow(/not a Bragboard/)
+  })
+
+  it('rejects scores pointing at unknown players', () => {
+    const p = toExportPayload(data)
+    p.session_players[0].player_id = 'ghost'
+    expect(() => parseImport(JSON.stringify(p))).toThrow(/player/)
+  })
+
+  it('previews new vs updated rows', () => {
+    const p = toExportPayload(data)
+    p.players.push(player('c'))
+    const preview = previewImport(data, p)
+    expect(preview[0]).toEqual({ table: 'Players', total: 3, added: 1, updated: 2 })
+    expect(preview[2]).toMatchObject({ table: 'Sessions', added: 0, updated: 1 })
+  })
+
+  it('writes CSV with one row per player and escapes quotes', () => {
+    const csv = sessionsToCsv(data).split('\r\n')
+    expect(csv).toHaveLength(3)
+    expect(csv[1]).toContain('"Close, ""really"" close"')
+    expect(csv[1]).toContain(',A,10,1,yes,')
+  })
+})
