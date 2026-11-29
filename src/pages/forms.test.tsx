@@ -89,6 +89,32 @@ describe('Add player form', () => {
     expect(screen.getByText('Late')).toBeTruthy()
   })
 
+  it('trims whitespace around the name before saving', async () => {
+    const dialog = await openNewPlayerForm()
+    await userEvent.type(within(dialog).getByLabelText('Name'), '   Stelios   ')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.getByText('Stelios')).toBeTruthy()
+  })
+
+  it('has only a name field and colors (no emoji picker), with a letter avatar', async () => {
+    const dialog = await openNewPlayerForm()
+    expect(within(dialog).getAllByRole('textbox')).toHaveLength(1)
+    expect(within(dialog).queryByText(/emoji/i)).toBeNull()
+    expect(within(dialog).getAllByRole('button', { name: /^Color #/ }).length).toBeGreaterThan(0)
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'stelios')
+    expect(dialog.textContent).toContain('S')
+  })
+
+  it('shows players with the first letter of their name, not an emoji', async () => {
+    await openNewPlayerForm()
+    await userEvent.type(screen.getByLabelText('Name'), 'zoë')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    const card = screen.getByText('zoë').closest('.card') as HTMLElement
+    expect(card.textContent?.startsWith('Z')).toBe(true)
+  })
+
   it('rejects a name that is only spaces', async () => {
     const dialog = await openNewPlayerForm()
     await userEvent.type(within(dialog).getByLabelText('Name'), '   ')
