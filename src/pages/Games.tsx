@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useData } from '../state/DataContext'
 import { SCORING_LABELS, type CustomField, type CustomFieldType, type Game, type ScoringType } from '../lib/types'
@@ -70,7 +70,7 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_|_$/g, '')
 
-function GameForm({ game, played, onClose }: { game: Partial<Game>; played: number; onClose: () => void }) {
+export function GameForm({ game, played, onClose }: { game: Partial<Game>; played: number; onClose: () => void }) {
   const { saveGame, deleteGame } = useData()
   const [name, setName] = useState(game.name ?? '')
   const [scoring, setScoring] = useState<ScoringType>(game.scoring_type ?? 'high_wins')
@@ -85,8 +85,14 @@ function GameForm({ game, played, onClose }: { game: Partial<Game>; played: numb
   const update = (i: number, patch: Partial<CustomField & { optionsText?: string }>) =>
     setFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)))
 
+  const nameRef = useRef<HTMLInputElement>(null)
+
   async function submit() {
-    if (!name.trim()) return setError('Name the game.')
+    // Read the field itself (see PlayerForm): mobile keyboards can run ahead of React state.
+    const current = nameRef.current?.value ?? name
+    if (current !== name) setName(current)
+    if (!current.trim()) return setError('Name the game.')
+    setError(null)
     const cleaned: CustomField[] = []
     const keys = new Set<string>()
     for (const f of fields) {
@@ -103,7 +109,7 @@ function GameForm({ game, played, onClose }: { game: Partial<Game>; played: numb
     }
     setBusy(true)
     try {
-      await saveGame({ id: game.id, name, scoring_type: scoring, image_url: imageUrl.trim() || null, custom_fields: cleaned })
+      await saveGame({ id: game.id, name: current, scoring_type: scoring, image_url: imageUrl.trim() || null, custom_fields: cleaned })
       onClose()
     } catch (e) {
       setError(errorMessage(e))
@@ -128,7 +134,18 @@ function GameForm({ game, played, onClose }: { game: Partial<Game>; played: numb
       <div className="flex flex-col gap-4">
         <label>
           <span className="label">Name</span>
-          <input className="input text-lg font-bold" value={name} onChange={(e) => setName(e.target.value)} autoFocus={!game.id} />
+          <input
+            ref={nameRef}
+            name="name"
+            className="input text-lg font-bold"
+            autoComplete="off"
+            value={name}
+            autoFocus={!game.id}
+            onChange={(e) => {
+              setName(e.target.value)
+              if (error) setError(null)
+            }}
+          />
         </label>
         <div>
           <span className="label">Scoring</span>

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Check, Crown, Lock, SlidersHorizontal, Trophy, X } from 'lucide-react'
 import { useData } from '../state/DataContext'
@@ -94,12 +94,8 @@ export default function LogGame() {
     setWinners((w) => w.filter((x) => x !== pid))
   }
 
-  const parsed = (pid: string) => {
-    const v = scores[pid]
-    if (v === undefined || v.trim() === '') return null
-    const n = Number(v.replace(',', '.'))
-    return Number.isFinite(n) ? n : null
-  }
+  const parsed = (pid: string) => parseScore(scores[pid])
+  const rootRef = useRef<HTMLDivElement>(null)
 
   const auto: ComputedResult[] = useMemo(
     () =>
@@ -136,19 +132,33 @@ export default function LogGame() {
     if (game.scoring_type === 'coop' && coopWon === null) return setError('Did you win or lose?')
     if (game.scoring_type === 'win_loss' && !override && winners.length === 0) return setError('Tap who won.')
     setError(null)
+    // Read typed values from the fields themselves: some mobile keyboards can leave
+    // React state behind what the field shows (IME composition, autofill).
+    const root = rootRef.current
+    const liveScores: Record<string, string> = { ...scores }
+    for (const pid of selected) {
+      const el = root?.querySelector<HTMLInputElement>(`input[data-score-for="${pid}"]`)
+      if (el) liveScores[pid] = el.value
+    }
+    const liveNotes = root?.querySelector<HTMLTextAreaElement>('#notes')?.value ?? notes
+    const finalResults = override
+      ? results
+      : computeResults(game.scoring_type, selected.map((pid) => ({ player_id: pid, score: parseScore(liveScores[pid]) })), { winners, coopWon })
+    setScores(liveScores)
+    setNotes(liveNotes)
     setSaving(true)
     try {
       const id = await saveSession(
-        { id: editId, game_id: game.id, played_at: date, notes: notes.trim() || null, coop_won: game.scoring_type === 'coop' ? coopWon : null },
-        results.map((r) => ({
+        { id: editId, game_id: game.id, played_at: date, notes: liveNotes.trim() || null, coop_won: game.scoring_type === 'coop' ? coopWon : null },
+        finalResults.map((r) => ({
           player_id: r.player_id,
-          score: game.scoring_type === 'high_wins' || game.scoring_type === 'low_wins' ? parsed(r.player_id) : null,
+          score: game.scoring_type === 'high_wins' || game.scoring_type === 'low_wins' ? parseScore(liveScores[r.player_id]) : null,
           rank: r.rank,
           is_winner: r.is_winner,
           custom_values: cleanCustom(custom[r.player_id] ?? {}, game.custom_fields),
         })),
       )
-      const winnerColors = results
+      const winnerColors = finalResults
         .filter((r) => r.is_winner)
         .map((r) => data.players.find((p) => p.id === r.player_id)?.color)
         .filter(Boolean) as string[]
@@ -186,7 +196,7 @@ export default function LogGame() {
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
 
   return (
-    <div className="animate-fade-up">
+    <div className="animate-fade-up" ref={rootRef}>
       <PageHeader title={editId ? 'Edit game' : 'Log a game'} />
 
       {/* Game */}
@@ -322,6 +332,7 @@ export default function LogGame() {
                         inputMode="decimal"
                         enterKeyHint="next"
                         aria-label={`${p.name} score`}
+                        data-score-for={pid}
                         placeholder="0"
                         className="input w-24 text-center text-xl font-extrabold tabular-nums"
                         value={scores[pid] ?? ''}
@@ -475,6 +486,12 @@ function CustomFieldInputs({
       })}
     </div>
   )
+}
+
+function parseScore(v: string | undefined) {
+  if (v === undefined || v.trim() === '') return null
+  const n = Number(v.replace(',', '.'))
+  return Number.isFinite(n) ? n : null
 }
 
 /** Keep only values for the game's fields; booleans default to false. */

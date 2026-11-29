@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Archive, ArchiveRestore, ChevronRight, Pencil, Plus } from 'lucide-react'
 import { useData } from '../state/DataContext'
@@ -73,7 +73,7 @@ export default function Players() {
   )
 }
 
-function PlayerForm({ player, onClose }: { player: Partial<Player>; onClose: () => void }) {
+export function PlayerForm({ player, onClose }: { player: Partial<Player>; onClose: () => void }) {
   const { savePlayer } = useData()
   const [name, setName] = useState(player.name ?? '')
   const [color, setColor] = useState(player.color ?? PLAYER_COLORS[0])
@@ -81,11 +81,18 @@ function PlayerForm({ player, onClose }: { player: Partial<Player>; onClose: () 
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
+  const nameRef = useRef<HTMLInputElement>(null)
+
   async function submit(archived = player.archived ?? false) {
-    if (!name.trim()) return setError('Give them a name.')
+    // Validate what the field actually shows, not just React state: some mobile
+    // keyboards (IME composition, autocomplete) can update the field before the state.
+    const current = nameRef.current?.value ?? name
+    if (current !== name) setName(current)
+    if (!current.trim()) return setError('Give them a name.')
+    setError(null)
     setBusy(true)
     try {
-      await savePlayer({ id: player.id, name, color, emoji, archived })
+      await savePlayer({ id: player.id, name: current, color, emoji, archived })
       onClose()
     } catch (e) {
       setError(errorMessage(e))
@@ -104,7 +111,23 @@ function PlayerForm({ player, onClose }: { player: Partial<Player>; onClose: () 
       >
         <div className="flex items-center gap-3">
           <Avatar player={{ color, emoji }} size={56} />
-          <input className="input text-lg font-bold" placeholder="Name" value={name} autoFocus onChange={(e) => setName(e.target.value)} maxLength={30} />
+          <input
+            ref={nameRef}
+            name="name"
+            aria-label="Name"
+            className="input text-lg font-bold"
+            placeholder="Name"
+            autoComplete="off"
+            autoCapitalize="words"
+            enterKeyHint="done"
+            value={name}
+            autoFocus
+            maxLength={30}
+            onChange={(e) => {
+              setName(e.target.value)
+              if (error) setError(null)
+            }}
+          />
         </div>
         <div>
           <div className="label">Color</div>
