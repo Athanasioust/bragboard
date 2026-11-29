@@ -1,5 +1,5 @@
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
-import { useEffect } from 'react'
+import { Suspense, useEffect } from 'react'
 import { BarChart3, Dices, History, Home, PlusCircle, Settings, Sparkles, Users, WifiOff } from 'lucide-react'
 import { useData } from '../state/DataContext'
 
@@ -103,7 +103,9 @@ export function Layout() {
         )}
 
         <main className="mx-auto max-w-5xl px-4 pt-4 pb-28 md:px-8 md:pt-8 md:pb-12">
-          <Outlet />
+          <Suspense fallback={<div className="muted py-16 text-center text-sm">Loading…</div>}>
+            <Outlet />
+          </Suspense>
         </main>
 
         {/* Mobile bottom nav */}

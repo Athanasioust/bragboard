@@ -1,36 +1,41 @@
+import { lazy } from 'react'
 import { HashRouter, Route, Routes } from 'react-router-dom'
 import { DataProvider } from './state/DataContext'
 import { Layout } from './components/Layout'
+import { EmptyState } from './components/ui'
 import Home from './pages/Home'
 import LogGame from './pages/LogGame'
 import History from './pages/History'
-import SessionDetail from './pages/SessionDetail'
-import Players from './pages/Players'
-import Games from './pages/Games'
-import Settings from './pages/Settings'
-import Stats from './pages/Stats'
-import PlayerProfile from './pages/PlayerProfile'
-import { EmptyState } from './components/ui'
+
+// Chart-heavy and rarely used screens load on demand (they are still precached for offline use).
+const SessionDetail = lazy(() => import('./pages/SessionDetail'))
+const Players = lazy(() => import('./pages/Players'))
+const PlayerProfile = lazy(() => import('./pages/PlayerProfile'))
+const Games = lazy(() => import('./pages/Games'))
+const Stats = lazy(() => import('./pages/Stats'))
+const Wrapped = lazy(() => import('./pages/Wrapped'))
+const Settings = lazy(() => import('./pages/Settings'))
 
 export default function App() {
   return (
     <DataProvider>
       <HashRouter>
-        <Routes>
-          <Route element={<Layout />}>
-            <Route index element={<Home />} />
-            <Route path="log" element={<LogGame />} />
-            <Route path="log/:id" element={<LogGame />} />
-            <Route path="history" element={<History />} />
-            <Route path="session/:id" element={<SessionDetail />} />
-            <Route path="stats" element={<Stats />} />
-            <Route path="players" element={<Players />} />
-            <Route path="players/:id" element={<PlayerProfile />} />
-            <Route path="games" element={<Games />} />
-            <Route path="settings" element={<Settings />} />
-            <Route path="*" element={<EmptyState icon="🧭" title="Nothing here" />} />
-          </Route>
-        </Routes>
+          <Routes>
+            <Route element={<Layout />}>
+              <Route index element={<Home />} />
+              <Route path="log" element={<LogGame />} />
+              <Route path="log/:id" element={<LogGame />} />
+              <Route path="history" element={<History />} />
+              <Route path="session/:id" element={<SessionDetail />} />
+              <Route path="stats" element={<Stats />} />
+              <Route path="players" element={<Players />} />
+              <Route path="players/:id" element={<PlayerProfile />} />
+              <Route path="games" element={<Games />} />
+              <Route path="wrapped" element={<Wrapped />} />
+              <Route path="settings" element={<Settings />} />
+              <Route path="*" element={<EmptyState icon="🧭" title="Nothing here" />} />
+            </Route>
+          </Routes>
       </HashRouter>
     </DataProvider>
   )
