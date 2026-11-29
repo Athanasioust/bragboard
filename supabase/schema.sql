@@ -79,6 +79,14 @@ create index if not exists sessions_played_at_idx on public.sessions (played_at)
 create index if not exists session_players_player_idx on public.session_players (player_id);
 
 -- ---------------------------------------------------------------------
+-- Table privileges for the API roles. Newer Supabase projects don't grant
+-- these automatically. RLS below still decides which rows each role may touch.
+-- ---------------------------------------------------------------------
+grant usage on schema public to anon, authenticated;
+grant select on public.players, public.games, public.sessions, public.session_players to anon, authenticated;
+grant insert, update, delete on public.players, public.games, public.sessions, public.session_players to authenticated;
+
+-- ---------------------------------------------------------------------
 -- Row Level Security: everyone can read, only the admin can write.
 -- ---------------------------------------------------------------------
 do $$

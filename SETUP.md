@@ -29,6 +29,8 @@ Until steps 1–7 are done, the app runs in **demo mode**: sample data, edits no
 
 The SQL is safe to run again later. It won't duplicate anything.
 
+If the app later shows no data and the browser console shows `401` / `permission denied for table ...`, the table grants are missing: run the latest `schema.sql` again.
+
 ## 3. Create your admin user
 
 1. Open **Authentication → Users**.
