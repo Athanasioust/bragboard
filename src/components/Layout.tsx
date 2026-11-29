@@ -30,7 +30,11 @@ export function Layout() {
   const { pathname } = useLocation()
   const visible = (items: NavItem[]) => items.filter((i) => !i.adminOnly || isAdmin)
 
-  useEffect(() => window.scrollTo(0, 0), [pathname])
+  useEffect(() => {
+    // Block body on purpose: newer browsers return a Promise from scrollTo,
+    // which React would mistake for a cleanup function.
+    window.scrollTo(0, 0)
+  }, [pathname])
 
   return (
     <div className="min-h-dvh md:flex">
