@@ -1,0 +1,458 @@
+import { useMemo } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
+import { Crown, Flame, Snowflake, Target, TrendingUp, Trophy, Zap } from 'lucide-react'
+import { useData, useLookups } from '../state/DataContext'
+import {
+  activityByMonth,
+  customFieldStats,
+  gameStats,
+  headToHead,
+  leaderboard,
+  mostPlayedGames,
+  ratingOverTime,
+  records,
+  winsOverTime,
+} from '../lib/stats'
+import { START_RATING } from '../lib/elo'
+import { num, pct } from '../lib/format'
+import { formatDate, formatMonth } from '../lib/date'
+import { withAlpha } from '../lib/colors'
+import type { AppData, Player } from '../lib/types'
+import { Avatar, EmptyState, PageHeader, PlayerTag, Segmented, Stat } from '../components/ui'
+import { PlayerLineChart, SimpleBarChart } from '../components/charts'
+
+type Tab = 'leaderboard' | 'trends' | 'h2h' | 'games' | 'activity' | 'records'
+
+const TABS: { value: Tab; label: string }[] = [
+  { value: 'leaderboard', label: 'Leaderboard' },
+  { value: 'trends', label: 'Trends' },
+  { value: 'h2h', label: 'Head-to-head' },
+  { value: 'games', label: 'Games' },
+  { value: 'activity', label: 'Activity' },
+  { value: 'records', label: 'Records' },
+]
+
+export default function Stats() {
+  const { data } = useData()
+  const [params, setParams] = useSearchParams()
+  const tab = (params.get('tab') as Tab) || 'leaderboard'
+  const gameId = params.get('game') ?? ''
+  const set = (patch: Record<string, string>) => {
+    const next = new URLSearchParams(params)
+    for (const [k, v] of Object.entries(patch)) {
+      if (v) next.set(k, v)
+      else next.delete(k)
+    }
+    setParams(next, { replace: true })
+  }
+
+  if (data.sessions.length === 0) {
+    return (
+      <>
+        <PageHeader title="Stats" />
+        <EmptyState icon="📊" title="No stats yet">Log a few games and the numbers will show up here.</EmptyState>
+      </>
+    )
+  }
+
+  const usesScope = tab === 'leaderboard' || tab === 'trends' || tab === 'h2h'
+  const scopeGames = tab === 'games' ? data.games : data.games.filter((g) => g.scoring_type !== 'coop' || tab === 'leaderboard')
+
+  return (
+    <div className="animate-fade-up">
+      <PageHeader title="Stats" />
+      <Segmented value={tab} onChange={(v) => set({ tab: v })} options={TABS} className="mb-3" />
+
+      {(usesScope || tab === 'games') && (
+        <select
+          className="input mb-4"
+          value={tab === 'games' ? gameId || mostPlayedGames(data)[0]?.gameId || '' : gameId}
+          onChange={(e) => set({ game: e.target.value })}
+          aria-label="Game"
+        >
+          {usesScope && <option value="">All games (overall)</option>}
+          {scopeGames.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+      )}
+
+      {tab === 'leaderboard' && <Leaderboard data={data} gameId={gameId} />}
+      {tab === 'trends' && <Trends data={data} gameId={gameId} />}
+      {tab === 'h2h' && <HeadToHead data={data} gameId={gameId} />}
+      {tab === 'games' && <GameTab data={data} gameId={gameId || mostPlayedGames(data)[0]?.gameId || ''} />}
+      {tab === 'activity' && <Activity data={data} />}
+      {tab === 'records' && <RecordsTab data={data} />}
+    </div>
+  )
+}
+
+function Leaderboard({ data, gameId }: { data: AppData; gameId: string }) {
+  const rows = useMemo(() => leaderboard(data, gameId || undefined), [data, gameId])
+  const game = data.games.find((g) => g.id === gameId)
+  const coop = game?.scoring_type === 'coop'
+  if (rows.length === 0) return <EmptyState icon="🏆" title="Nobody has played this yet" />
+
+  if (coop) {
+    const sorted = [...rows].sort((a, b) => b.coopPlayed - a.coopPlayed)
+    const won = data.sessions.filter((s) => s.game_id === gameId && s.coop_won).length
+    const total = data.sessions.filter((s) => s.game_id === gameId).length
+    return (
+      <div className="flex flex-col gap-3">
+        <div className="grid grid-cols-2 gap-2">
+          <Stat label="Team win rate" value={pct(total ? won / total : 0)} sub={`${won} of ${total} games`} />
+          <Stat label="Games" value={total} />
+        </div>
+        <div className="card divide-y divide-slate-200 p-0 dark:divide-white/10">
+          {sorted.map((r) => (
+            <Link key={r.player.id} to={`/players/${r.player.id}`} className="flex items-center gap-3 px-4 py-3">
+              <PlayerTag player={r.player} className="flex-1" />
+              <span className="muted text-sm tabular-nums">
+                {r.coopWins}/{r.coopPlayed} won · {pct(r.coopPlayed ? r.coopWins / r.coopPlayed : 0)}
+              </span>
+            </Link>
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div className="card overflow-hidden p-0">
+      <div className="muted grid grid-cols-[2rem_1fr_3.5rem_3rem_3.5rem] items-center gap-2 border-b border-slate-200 px-3 py-2 text-[11px] font-bold uppercase tracking-wide sm:grid-cols-[2rem_1fr_4rem_4rem_4rem_4rem] dark:border-white/10">
+        <span>#</span>
+        <span>Player</span>
+        <span className="text-right">Rating</span>
+        <span className="text-right">Wins</span>
+        <span className="hidden text-right sm:block">Played</span>
+        <span className="text-right">Win %</span>
+      </div>
+      {rows.map((r, i) => (
+        <Link
+          key={r.player.id}
+          to={`/players/${r.player.id}`}
+          className="grid grid-cols-[2rem_1fr_3.5rem_3rem_3.5rem] items-center gap-2 border-b border-slate-100 px-3 py-2.5 transition last:border-0 hover:bg-slate-50 sm:grid-cols-[2rem_1fr_4rem_4rem_4rem_4rem] dark:border-white/5 dark:hover:bg-white/5"
+          style={i === 0 ? { background: withAlpha(r.player.color, 0.12) } : undefined}
+        >
+          <span className="text-center font-black">{i === 0 ? <Crown size={18} className="mx-auto text-amber-400" fill="currentColor" /> : i + 1}</span>
+          <span className="min-w-0">
+            <PlayerTag player={r.player} />
+            <span className="muted block pl-9 text-[11px] sm:hidden">{r.played} played</span>
+          </span>
+          <span className="text-right font-extrabold tabular-nums">{Math.round(r.rating)}</span>
+          <span className="text-right tabular-nums">{r.wins}</span>
+          <span className="hidden text-right tabular-nums sm:block">{r.played}</span>
+          <span className="text-right tabular-nums">{pct(r.winRate)}</span>
+        </Link>
+      ))}
+    </div>
+  )
+}
+
+function playersIn(data: AppData, gameId?: string): Player[] {
+  const ids = new Set<string>()
+  for (const s of data.sessions) if (!gameId || s.game_id === gameId) for (const p of s.players) ids.add(p.player_id)
+  return data.players.filter((p) => ids.has(p.id))
+}
+
+function Trends({ data, gameId }: { data: AppData; gameId: string }) {
+  const players = useMemo(() => playersIn(data, gameId || undefined), [data, gameId])
+  const wins = useMemo(() => winsOverTime(data, players.map((p) => p.id), gameId || undefined), [data, gameId, players])
+  const rating = useMemo(() => ratingOverTime(data, players.map((p) => p.id), gameId || undefined), [data, gameId, players])
+  return (
+    <div className="flex flex-col gap-4">
+      <section className="card">
+        <h2 className="section-title">Wins over time</h2>
+        <PlayerLineChart rows={wins} players={players} stepped />
+      </section>
+      <section className="card">
+        <h2 className="section-title">Rating over time</h2>
+        <PlayerLineChart rows={rating} players={players} baseline={START_RATING} />
+      </section>
+    </div>
+  )
+}
+
+function HeadToHead({ data, gameId }: { data: AppData; gameId: string }) {
+  const matrix = useMemo(() => headToHead(data, gameId || undefined), [data, gameId])
+  const players = playersIn(data, gameId || undefined).filter((p) => matrix.has(p.id))
+  if (players.length < 2) return <EmptyState icon="🤝" title="Need at least two players" />
+  return (
+    <div className="card overflow-x-auto p-3">
+      <p className="muted mb-3 text-xs">How often the row player finished above the column player, when both played.</p>
+      <table className="w-full border-separate border-spacing-1 text-center text-sm">
+        <thead>
+          <tr>
+            <th />
+            {players.map((p) => (
+              <th key={p.id} className="font-normal">
+                <Link to={`/players/${p.id}`} className="inline-block" title={p.name}>
+                  <Avatar player={p} size={30} />
+                </Link>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {players.map((a) => (
+            <tr key={a.id}>
+              <th className="pr-1 text-left">
+                <Link to={`/players/${a.id}`} className="flex items-center gap-1.5">
+                  <Avatar player={a} size={30} />
+                  <span className="hidden truncate text-sm font-semibold sm:inline" style={{ color: a.color }}>{a.name}</span>
+                </Link>
+              </th>
+              {players.map((b) => {
+                if (a.id === b.id) return <td key={b.id} className="rounded-lg bg-slate-100 dark:bg-white/[0.03]" />
+                const c = matrix.get(a.id)?.get(b.id)
+                if (!c || c.together === 0) return <td key={b.id} className="muted rounded-lg text-xs">–</td>
+                const rate = c.above / c.together
+                return (
+                  <td
+                    key={b.id}
+                    className="min-w-12 rounded-lg px-1 py-1.5"
+                    style={{ background: withAlpha(rate >= 0.5 ? a.color : b.color, 0.08 + Math.abs(rate - 0.5) * 0.7) }}
+                    title={`${a.name} above ${b.name} in ${c.above} of ${c.together}`}
+                  >
+                    <div className="font-extrabold tabular-nums">{pct(rate)}</div>
+                    <div className="muted text-[10px] tabular-nums">
+                      {c.above}/{c.together}
+                    </div>
+                  </td>
+                )
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function GameTab({ data, gameId }: { data: AppData; gameId: string }) {
+  const { players } = useLookups()
+  const stats = useMemo(() => gameStats(data, gameId), [data, gameId])
+  const fieldStats = useMemo(() => customFieldStats(data, [gameId]), [data, gameId])
+  if (!stats) return <EmptyState icon="🎲" title="Pick a game" />
+  if (stats.sessions === 0) return <EmptyState icon="🎲" title={`No ${stats.game.name} games yet`} />
+  const scoreBased = stats.game.scoring_type === 'high_wins' || stats.game.scoring_type === 'low_wins'
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+        <Stat label="Games" value={stats.sessions} />
+        {scoreBased && <Stat label="Average score" value={num(stats.avgScore)} />}
+        {scoreBased && stats.best && (
+          <Stat label="Best" value={num(stats.best.score)} sub={<PlayerName id={stats.best.playerId} />} />
+        )}
+        {scoreBased && stats.worst && (
+          <Stat label="Worst" value={num(stats.worst.score)} sub={<PlayerName id={stats.worst.playerId} />} />
+        )}
+        {stats.coopWinRate !== null && <Stat label="Team win rate" value={pct(stats.coopWinRate)} />}
+      </div>
+
+      {stats.game.scoring_type !== 'coop' && (
+        <section className="card">
+          <h2 className="section-title">Most wins</h2>
+          <div className="flex flex-col gap-2">
+            {stats.winsByPlayer.map((w, i) => {
+              const p = players.get(w.playerId)
+              const max = stats.winsByPlayer[0].wins || 1
+              return (
+                <Link to={`/players/${w.playerId}`} key={w.playerId} className="flex items-center gap-3">
+                  <span className="muted w-4 text-sm font-bold">{i + 1}</span>
+                  <Avatar player={p} size={28} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex justify-between text-sm">
+                      <span className="truncate font-semibold">{p?.name}</span>
+                      <span className="muted tabular-nums">
+                        {w.wins} / {w.played} · {pct(w.wins / w.played)}
+                      </span>
+                    </div>
+                    <div className="mt-1 h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/5">
+                      <div className="h-full rounded-full transition-all" style={{ width: `${(w.wins / max) * 100}%`, background: p?.color }} />
+                    </div>
+                  </div>
+                </Link>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {scoreBased && stats.distribution.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Score distribution</h2>
+          <SimpleBarChart data={stats.distribution} xKey="bucket" yKey="count" />
+        </section>
+      )}
+
+      {fieldStats.length > 0 && <CustomFieldStats stats={fieldStats} />}
+    </div>
+  )
+}
+
+export function CustomFieldStats({ stats, single }: { stats: ReturnType<typeof customFieldStats>; single?: boolean }) {
+  const { players } = useLookups()
+  return (
+    <section className="card">
+      <h2 className="section-title">Custom stats</h2>
+      <div className="flex flex-col gap-5">
+        {stats.map(({ field, perPlayer }) => (
+          <div key={field.key}>
+            <div className="mb-2 text-sm font-bold">
+              {field.label}
+              <span className="muted ml-1.5 text-xs font-normal">
+                {field.type === 'boolean' ? 'rate (times)' : field.type === 'number' ? 'average (total)' : 'most common'}
+              </span>
+            </div>
+            {perPlayer.length === 0 ? (
+              <div className="muted text-sm">No data yet.</div>
+            ) : (
+              <div className="flex flex-col gap-1.5">
+                {[...perPlayer]
+                  .sort((a, b) => (b.rate ?? b.avg ?? 0) - (a.rate ?? a.avg ?? 0))
+                  .map((r) => {
+                    const p = players.get(r.playerId)
+                    let value = ''
+                    let fill = 0
+                    if (field.type === 'boolean') {
+                      value = `${pct(r.rate ?? 0)} (${r.trueCount})`
+                      fill = r.rate ?? 0
+                    } else if (field.type === 'number') {
+                      value = `${num(r.avg)} (${num(r.total)})`
+                      const maxAvg = Math.max(...perPlayer.map((x) => x.avg ?? 0)) || 1
+                      fill = (r.avg ?? 0) / maxAvg
+                    } else {
+                      const top = Object.entries(r.counts ?? {}).sort((a, b) => b[1] - a[1])[0]
+                      value = top ? `${top[0]} ×${top[1]}` : '–'
+                      fill = top ? top[1] / r.entries : 0
+                    }
+                    return (
+                      <div key={r.playerId} className="flex items-center gap-2">
+                        {!single && <Avatar player={p} size={24} />}
+                        <div className="h-6 flex-1 overflow-hidden rounded-lg bg-slate-200 dark:bg-white/5">
+                          <div
+                            className="flex h-full items-center rounded-lg px-2 text-xs font-bold whitespace-nowrap text-white transition-all"
+                            style={{ width: `${Math.max(fill * 100, 2)}%`, background: p?.color }}
+                          />
+                        </div>
+                        <span className="w-24 text-right text-xs font-semibold tabular-nums">{value}</span>
+                      </div>
+                    )
+                  })}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Activity({ data }: { data: AppData }) {
+  const { games } = useLookups()
+  const months = useMemo(() => activityByMonth(data), [data])
+  const top = useMemo(
+    () => mostPlayedGames(data).slice(0, 8).map((g) => ({ name: games.get(g.gameId)?.name ?? '?', count: g.count })),
+    [data, games],
+  )
+  const busiest = months.reduce((a, b) => (b.count > (a?.count ?? -1) ? b : a), months[0])
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <Stat label="Total games" value={data.sessions.length} />
+        <Stat label="Different games" value={new Set(data.sessions.map((s) => s.game_id)).size} />
+        {busiest && <Stat label="Busiest month" value={busiest.count} sub={formatMonth(busiest.month)} />}
+      </div>
+      <section className="card">
+        <h2 className="section-title">Games per month</h2>
+        <SimpleBarChart data={months} xKey="month" yKey="count" xFormatter={formatMonth} />
+      </section>
+      <section className="card">
+        <h2 className="section-title">Most played</h2>
+        <SimpleBarChart
+          data={top}
+          xKey="name"
+          yKey="count"
+          horizontal
+          height={Math.max(120, top.length * 36)}
+          colors={['#8b5cf6', '#a855f7', '#c026d3', '#db2777', '#e11d48', '#f97316', '#f59e0b', '#84cc16']}
+        />
+      </section>
+    </div>
+  )
+}
+
+function RecordsTab({ data }: { data: AppData }) {
+  const r = useMemo(() => records(data), [data])
+  const items = [
+    r.highestScore && {
+      icon: <Trophy className="text-amber-400" />,
+      title: 'Highest score ever',
+      value: num(r.highestScore.score),
+      playerId: r.highestScore.playerId,
+      detail: `${r.highestScore.game.name} · ${formatDate(r.highestScore.session.played_at)}`,
+      link: `/session/${r.highestScore.session.id}`,
+    },
+    r.biggestMargin && {
+      icon: <Zap className="text-yellow-400" />,
+      title: 'Biggest winning margin',
+      value: `+${num(r.biggestMargin.margin)}`,
+      playerId: r.biggestMargin.playerId,
+      detail: `${r.biggestMargin.game.name} · ${formatDate(r.biggestMargin.session.played_at)}`,
+      link: `/session/${r.biggestMargin.session.id}`,
+    },
+    r.closestWin && {
+      icon: <Target className="text-sky-400" />,
+      title: 'Closest win',
+      value: `+${num(r.closestWin.margin)}`,
+      playerId: r.closestWin.playerId,
+      detail: `${r.closestWin.game.name} · ${formatDate(r.closestWin.session.played_at)}`,
+      link: `/session/${r.closestWin.session.id}`,
+    },
+    r.longestWinStreak && {
+      icon: <Flame className="text-orange-500" />,
+      title: 'Longest win streak',
+      value: `${r.longestWinStreak.length} wins`,
+      playerId: r.longestWinStreak.playerId,
+      link: `/players/${r.longestWinStreak.playerId}`,
+    },
+    r.longestLossStreak && {
+      icon: <Snowflake className="text-cyan-400" />,
+      title: 'Longest losing streak',
+      value: `${r.longestLossStreak.length} losses`,
+      playerId: r.longestLossStreak.playerId,
+      link: `/players/${r.longestLossStreak.playerId}`,
+    },
+  ].filter(Boolean) as { icon: React.ReactNode; title: string; value: string; playerId: string; detail?: string; link: string }[]
+
+  if (items.length === 0) return <EmptyState icon={<TrendingUp className="mx-auto" />} title="No records yet" />
+  return (
+    <div className="grid gap-2 sm:grid-cols-2">
+      {items.map((it) => (
+        <Link key={it.title} to={it.link} className="card flex items-center gap-3 transition hover:border-brand-500/50">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/5">{it.icon}</div>
+          <div className="min-w-0 flex-1">
+            <div className="muted text-xs font-bold uppercase tracking-wide">{it.title}</div>
+            <div className="flex items-baseline gap-2">
+              <span className="text-xl font-black tabular-nums">{it.value}</span>
+              <PlayerName id={it.playerId} />
+            </div>
+            {it.detail && <div className="muted truncate text-xs">{it.detail}</div>}
+          </div>
+        </Link>
+      ))}
+    </div>
+  )
+}
+
+function PlayerName({ id }: { id: string }) {
+  const { players } = useLookups()
+  const p = players.get(id)
+  return (
+    <span className="font-semibold" style={{ color: p?.color }}>
+      {p?.emoji} {p?.name}
+    </span>
+  )
+}
