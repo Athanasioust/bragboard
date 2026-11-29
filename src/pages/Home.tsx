@@ -39,7 +39,7 @@ export default function Home() {
         </Link>
       )}
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {leader ? (
           <Link
             to={`/players/${leader.player.id}`}
@@ -52,7 +52,7 @@ export default function Home() {
             <div className="mt-3 flex items-center gap-3">
               <Avatar player={leader.player} size={56} />
               <div>
-                <div className="text-2xl font-black" style={{ color: leader.player.color }}>{leader.player.name}</div>
+                <div className="truncate text-2xl font-black" style={{ color: leader.player.color }} title={leader.player.name}>{leader.player.name}</div>
                 <div className="muted text-sm">
                   {Math.round(leader.rating)} rating · {leader.wins} wins · {pct(leader.winRate)}
                 </div>
@@ -79,7 +79,7 @@ export default function Home() {
                 <div className="muted text-sm">{streak.current > 0 ? 'Someone stop them! 🔥' : 'Their luck has to turn soon 🍀'}</div>
               </div>
             </div>
-            <div className="pointer-events-none absolute -right-2 -bottom-6 text-8xl opacity-15">{streak.current > 0 ? '🔥' : '🧊'}</div>
+            <div aria-hidden="true" data-overflow-ok className="pointer-events-none absolute -right-2 -bottom-6 text-8xl opacity-15">{streak.current > 0 ? '🔥' : '🧊'}</div>
           </Link>
         )}
       </div>
@@ -94,7 +94,7 @@ export default function Home() {
         ) : recent.length === 0 ? (
           <EmptyState icon="🎲" title="No games yet">The scoreboard is waiting.</EmptyState>
         ) : (
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {recent.map((s) => (
               <SessionCard key={s.id} session={s} />
             ))}

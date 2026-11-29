@@ -17,7 +17,7 @@ export function SessionCard({ session }: { session: Session }) {
   return (
     <Link to={`/session/${session.id}`} className="card block transition hover:border-brand-500/50 active:scale-[0.99]">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="min-w-0">
+        <div className="min-w-0 shrink">
           <div className="truncate font-bold">{game?.name ?? 'Unknown game'}</div>
           <div className="muted flex items-center gap-1.5 text-xs">
             {relativeDay(session.played_at)}
@@ -34,9 +34,13 @@ export function SessionCard({ session }: { session: Session }) {
           </span>
         ) : (
           winners.length > 0 && (
-            <span className="flex items-center gap-1 text-sm font-bold">
-              <Crown size={16} className="text-amber-400" fill="currentColor" />
-              <span className="truncate" style={{ color: players.get(winners[0].player_id)?.color }}>
+            <span className="flex min-w-0 max-w-[55%] shrink-0 items-center gap-1 text-sm font-bold">
+              <Crown size={16} className="shrink-0 text-amber-400" fill="currentColor" />
+              <span
+                className="min-w-0 truncate"
+                style={{ color: players.get(winners[0].player_id)?.color }}
+                title={winners.map((w) => players.get(w.player_id)?.name).join(' & ')}
+              >
                 {winners.map((w) => players.get(w.player_id)?.name).join(' & ')}
               </span>
             </span>
@@ -49,12 +53,13 @@ export function SessionCard({ session }: { session: Session }) {
           return (
             <span
               key={sp.player_id}
-              className={`flex items-center gap-1 rounded-full py-0.5 pr-2.5 pl-0.5 text-xs font-semibold ${sp.is_winner ? '' : 'opacity-75'}`}
+              className={`flex max-w-full min-w-0 items-center gap-1 rounded-full py-0.5 pr-2.5 pl-0.5 text-xs font-semibold ${sp.is_winner ? '' : 'opacity-75'}`}
+              title={p?.name}
               style={{ background: `${p?.color ?? '#64748b'}22` }}
             >
               <Avatar player={p} size={22} />
-              {p?.name}
-              {scoreBased && sp.score != null && <span className="tabular-nums opacity-70">· {num(sp.score)}</span>}
+              <span className="min-w-0 truncate">{p?.name}</span>
+              {scoreBased && sp.score != null && <span className="shrink-0 tabular-nums opacity-70">· {num(sp.score)}</span>}
             </span>
           )
         })}

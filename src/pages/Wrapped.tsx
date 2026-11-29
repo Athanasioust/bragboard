@@ -197,9 +197,9 @@ function buildCards(w: WrappedData): Card[] {
                 style={{ animationDelay: `${0.3 + i * 0.1}s` }}
               >
                 <span className="text-xl">{b.achievement.icon}</span>
-                <span className="font-bold">{b.achievement.name}</span>
+                <span className="shrink-0 font-bold">{b.achievement.name}</span>
                 <BadgeOwner id={b.playerId} />
-                <span className="ml-auto text-xs opacity-75">{formatDate(b.date, { day: 'numeric', month: 'short' })}</span>
+                <span className="ml-auto shrink-0 text-xs opacity-75">{formatDate(b.date, { day: 'numeric', month: 'short' })}</span>
               </div>
             ))}
           </div>
@@ -228,7 +228,7 @@ function buildCards(w: WrappedData): Card[] {
 function BadgeOwner({ id }: { id: string }) {
   const { data } = useData()
   const p = data.players.find((x) => x.id === id)
-  return <span className="truncate opacity-85">{p?.emoji} {p?.name}</span>
+  return <span className="min-w-0 truncate opacity-85" title={p?.name}>{p?.name}</span>
 }
 
 function Story({ wrapped }: { wrapped: WrappedData }) {
@@ -362,7 +362,7 @@ function Kicker({ children }: { children: ReactNode }) {
 
 function Big({ children, className = '' }: { children: ReactNode; className?: string }) {
   return (
-    <div className={`animate-pop my-2 font-black leading-none tracking-tight drop-shadow-lg ${className}`} style={{ animationDelay: '0.15s' }}>
+    <div className={`animate-pop my-2 max-w-full font-black leading-none tracking-tight [overflow-wrap:anywhere] drop-shadow-lg ${className}`} style={{ animationDelay: '0.15s' }}>
       {children}
     </div>
   )

@@ -88,9 +88,9 @@ export default function SessionDetail() {
                 )}
                 <Avatar player={p} size={42} />
                 <Link to={`/players/${sp.player_id}`} className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 truncate text-lg font-bold" style={{ color: p?.color }}>
-                    {p?.name}
-                    {sp.is_winner && game?.scoring_type !== 'coop' && <Crown size={18} className="text-amber-400" fill="currentColor" />}
+                  <div className="flex min-w-0 items-center gap-1.5 text-lg font-bold" style={{ color: p?.color }} title={p?.name}>
+                    <span className="min-w-0 truncate">{p?.name}</span>
+                    {sp.is_winner && game?.scoring_type !== 'coop' && <Crown size={18} className="shrink-0 text-amber-400" fill="currentColor" />}
                   </div>
                 </Link>
                 {scoreBased && <div className="text-2xl font-black tabular-nums">{num(sp.score)}</div>}

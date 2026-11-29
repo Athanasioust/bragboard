@@ -82,7 +82,7 @@ export function PlayerLineChart({
                   key={p.id}
                   type={stepped ? 'stepAfter' : 'monotone'}
                   dataKey={p.id}
-                  name={`${p.emoji} ${p.name}`}
+                  name={p.name}
                   stroke={p.color}
                   strokeWidth={2.5}
                   dot={false}
@@ -100,11 +100,12 @@ export function PlayerLineChart({
             key={p.id}
             type="button"
             onClick={() => toggle(p.id)}
-            className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${hidden.has(p.id) ? 'opacity-35' : ''}`}
+            className={`flex max-w-[11rem] min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition ${hidden.has(p.id) ? 'opacity-35' : ''}`}
+            title={p.name}
             style={{ background: `${p.color}22`, color: p.color }}
           >
-            <span className="h-2 w-2 rounded-full" style={{ background: p.color }} />
-            {p.name}
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.color }} />
+            <span className="min-w-0 truncate">{p.name}</span>
           </button>
         ))}
       </div>

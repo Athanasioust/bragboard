@@ -32,7 +32,7 @@ export default function Games() {
       {games.length === 0 ? (
         <EmptyState icon="🎲" title="No games yet" />
       ) : (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {games.map((g) => (
             <div key={g.id} className="card flex items-center gap-3 p-3">
               <Link to={`/stats?tab=games&game=${g.id}`} className="flex min-w-0 flex-1 items-center gap-3">

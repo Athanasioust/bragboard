@@ -242,15 +242,16 @@ export default function LogGame() {
                 key={p.id}
                 type="button"
                 onClick={() => togglePlayer(p.id)}
-                className="flex min-h-12 items-center gap-2 rounded-full border-2 py-1.5 pr-4 pl-1.5 text-base font-bold transition active:scale-95"
+                className="flex min-h-12 max-w-full min-w-0 items-center gap-2 rounded-full border-2 py-1.5 pr-4 pl-1.5 text-base font-bold transition active:scale-95"
+                title={p.name}
                 style={{
                   borderColor: on ? p.color : 'transparent',
                   background: on ? withAlpha(p.color, 0.18) : undefined,
                 }}
               >
                 <Avatar player={p} size={34} />
-                <span className={on ? '' : 'muted'}>{p.name}</span>
-                {on && <Check size={16} style={{ color: p.color }} />}
+                <span className={`min-w-0 truncate ${on ? '' : 'muted'}`}>{p.name}</span>
+                {on && <Check size={16} className="shrink-0" style={{ color: p.color }} />}
               </button>
             )
           })}
@@ -317,9 +318,9 @@ export default function LogGame() {
                   <div className="flex items-center gap-3">
                     <Avatar player={p} size={40} />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 truncate font-bold">
-                        {p.name}
-                        {isWinner && <Crown size={16} className="text-amber-400" fill="currentColor" />}
+                      <div className="flex min-w-0 items-center gap-1.5 font-bold" title={p.name}>
+                        <span className="min-w-0 truncate">{p.name}</span>
+                        {isWinner && <Crown size={16} className="shrink-0 text-amber-400" fill="currentColor" />}
                       </div>
                       {r && game.scoring_type !== 'coop' && (game.scoring_type !== 'win_loss' || winners.length > 0 || override) && (
                         <div className="muted text-xs">{ordinal(r.rank)}</div>

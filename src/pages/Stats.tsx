@@ -199,7 +199,7 @@ function HeadToHead({ data, gameId }: { data: AppData; gameId: string }) {
               <th className="pr-1 text-left">
                 <Link to={`/players/${a.id}`} className="flex items-center gap-1.5">
                   <Avatar player={a} size={30} />
-                  <span className="hidden truncate text-sm font-semibold sm:inline" style={{ color: a.color }}>{a.name}</span>
+                  <span className="hidden max-w-[9rem] truncate text-sm font-semibold sm:inline" style={{ color: a.color }} title={a.name}>{a.name}</span>
                 </Link>
               </th>
               {players.map((b) => {
@@ -429,14 +429,14 @@ function RecordsTab({ data }: { data: AppData }) {
 
   if (items.length === 0) return <EmptyState icon={<TrendingUp className="mx-auto" />} title="No records yet" />
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
       {items.map((it) => (
         <Link key={it.title} to={it.link} className="card flex items-center gap-3 transition hover:border-brand-500/50">
           <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/5">{it.icon}</div>
           <div className="min-w-0 flex-1">
             <div className="muted text-xs font-bold uppercase tracking-wide">{it.title}</div>
-            <div className="flex items-baseline gap-2">
-              <span className="text-xl font-black tabular-nums">{it.value}</span>
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 text-xl font-black tabular-nums">{it.value}</span>
               <PlayerName id={it.playerId} />
             </div>
             {it.detail && <div className="muted truncate text-xs">{it.detail}</div>}
@@ -451,8 +451,8 @@ function PlayerName({ id }: { id: string }) {
   const { players } = useLookups()
   const p = players.get(id)
   return (
-    <span className="font-semibold" style={{ color: p?.color }}>
-      {p?.emoji} {p?.name}
+    <span className="inline-block max-w-full min-w-0 truncate align-bottom font-semibold" style={{ color: p?.color }} title={p?.name}>
+      {p?.name}
     </span>
   )
 }
