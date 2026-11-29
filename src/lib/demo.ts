@@ -13,6 +13,14 @@ export function demoData(): AppData {
     return seed / 4294967296
   }
   const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length)]
+  const shuffle = <T,>(arr: T[]) => {
+    const a = [...arr]
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1))
+      ;[a[i], a[j]] = [a[j], a[i]]
+    }
+    return a
+  }
   const created = '2025-01-01T00:00:00Z'
 
   const players: Player[] = [
@@ -47,7 +55,7 @@ export function demoData(): AppData {
     if (d > new Date()) break
     const game = pick(games)
     const count = 2 + Math.floor(rand() * 3)
-    const who = [...players].sort(() => rand() - 0.5).slice(0, count)
+    const who = shuffle(players).slice(0, count)
     const id = `s${i + 1}`
     const scores = who.map((p) => {
       const base = game.id === 'g3' ? 90 : 60
