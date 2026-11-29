@@ -10,3 +10,4 @@ dev-dist
 !.vscode/extensions.json
 .idea
 coverage
+*.tsbuildinfo
