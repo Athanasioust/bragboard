@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Crown, Flame, Snowflake, Target, TrendingUp, Trophy, Zap } from 'lucide-react'
+import { Crown, Flame, Mountain, Snowflake, Sparkles, Target, TrendingUp, Trophy, Zap } from 'lucide-react'
 import { useData, useLookups } from '../state/DataContext'
 import {
   activityByMonth,
@@ -14,12 +14,15 @@ import {
   winsOverTime,
 } from '../lib/stats'
 import { START_RATING } from '../lib/elo'
+import { biggestUpset, eloPredictionAccuracy, highestRatingEver } from '../lib/eloStats'
+import { escapeValue, knockoutsByTableSize, riskProfile } from '../lib/clankStats'
+import { isClank } from '../lib/achievements'
 import { num, pct } from '../lib/format'
 import { formatDate, formatMonth } from '../lib/date'
 import { withAlpha } from '../lib/colors'
 import type { AppData, Player } from '../lib/types'
 import { Avatar, EmptyState, PageHeader, PlayerTag, Segmented, Stat } from '../components/ui'
-import { PlayerLineChart, SimpleBarChart } from '../components/charts'
+import { PlayerLineChart, PlayerScatterChart, SimpleBarChart } from '../components/charts'
 
 type Tab = 'leaderboard' | 'trends' | 'h2h' | 'games' | 'activity' | 'records'
 
@@ -159,6 +162,7 @@ function Trends({ data, gameId }: { data: AppData; gameId: string }) {
   const players = useMemo(() => playersIn(data, gameId || undefined), [data, gameId])
   const wins = useMemo(() => winsOverTime(data, players.map((p) => p.id), gameId || undefined), [data, gameId, players])
   const rating = useMemo(() => ratingOverTime(data, players.map((p) => p.id), gameId || undefined), [data, gameId, players])
+  const accuracy = useMemo(() => eloPredictionAccuracy(data, gameId || undefined), [data, gameId])
   return (
     <div className="flex flex-col gap-4">
       <section className="card">
@@ -168,6 +172,12 @@ function Trends({ data, gameId }: { data: AppData; gameId: string }) {
       <section className="card">
         <h2 className="section-title">Rating over time</h2>
         <PlayerLineChart rows={rating} players={players} baseline={START_RATING} />
+        {accuracy.rate !== null && (
+          <p className="muted mt-3 text-center text-xs">
+            Elo picked the winner in <span className="font-bold tabular-nums">{accuracy.correct}</span> of{' '}
+            <span className="font-bold tabular-nums">{accuracy.total}</span> games ({pct(accuracy.rate)})
+          </p>
+        )}
       </section>
     </div>
   )
@@ -287,8 +297,70 @@ function GameTab({ data, gameId }: { data: AppData; gameId: string }) {
         </section>
       )}
 
+      {isClank(stats.game) && <ClankStats data={data} gameId={gameId} />}
+
       {fieldStats.length > 0 && <CustomFieldStats stats={fieldStats} />}
     </div>
+  )
+}
+
+function ClankStats({ data, gameId }: { data: AppData; gameId: string }) {
+  const { players } = useLookups()
+  const value = useMemo(() => escapeValue(data, gameId), [data, gameId])
+  const risk = useMemo(() => riskProfile(data, gameId), [data, gameId])
+  const sizes = useMemo(() => knockoutsByTableSize(data, gameId), [data, gameId])
+  const points = risk.flatMap((r) => {
+    const player = players.get(r.playerId)
+    return player ? [{ player, x: r.knockoutRate, y: r.winRate }] : []
+  })
+  const tiles = [
+    { label: 'Escaped avg', group: value.escaped },
+    { label: 'Stayed in, alive avg', group: value.stayedAlive },
+    { label: 'Knocked out', group: value.knockedOut },
+  ].filter((t) => t.group.count > 0)
+  const maxRate = Math.max(0, ...sizes.map((s) => s.knockoutRate)) || 1
+
+  return (
+    <>
+      {tiles.length > 0 && (
+        <div>
+          <h2 className="section-title">Escape value</h2>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {tiles.map((t) => (
+              <Stat key={t.label} label={t.label} value={num(t.group.avg)} sub={`${t.group.count} ${t.group.count === 1 ? 'time' : 'times'}`} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {points.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Risk profile</h2>
+          <p className="muted -mt-1 mb-3 text-xs">Right = dies more often, up = wins more often</p>
+          <PlayerScatterChart points={points} xLabel="Knocked out" yLabel="Wins" />
+        </section>
+      )}
+
+      {sizes.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Deadliest table size</h2>
+          <div className="flex flex-col gap-2">
+            {sizes.map((s) => (
+              <div key={s.size} className="flex items-center gap-3">
+                <span className="w-20 shrink-0 text-sm font-semibold">{s.size} players</span>
+                <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-white/5">
+                  <div className="h-full rounded-full bg-rose-500 transition-all" style={{ width: `${(s.knockoutRate / maxRate) * 100}%` }} />
+                </div>
+                <span className="muted w-28 shrink-0 text-right text-xs tabular-nums">
+                  {pct(s.knockoutRate)} · {s.games} {s.games === 1 ? 'game' : 'games'}
+                </span>
+              </div>
+            ))}
+          </div>
+          <p className="muted mt-3 text-xs">Share of players knocked out in the depths, by number of players.</p>
+        </section>
+      )}
+    </>
   )
 }
 
@@ -386,6 +458,8 @@ function Activity({ data }: { data: AppData }) {
 
 function RecordsTab({ data }: { data: AppData }) {
   const r = useMemo(() => records(data), [data])
+  const upset = useMemo(() => biggestUpset(data), [data])
+  const peak = useMemo(() => highestRatingEver(data), [data])
   const items = [
     r.highestScore && {
       icon: <Trophy className="text-amber-400" />,
@@ -410,6 +484,22 @@ function RecordsTab({ data }: { data: AppData }) {
       playerId: r.closestWin.playerId,
       detail: `${r.closestWin.game.name} · ${formatDate(r.closestWin.session.played_at)}`,
       link: `/session/${r.closestWin.session.id}`,
+    },
+    upset && {
+      icon: <Sparkles className="text-fuchsia-400" />,
+      title: 'Biggest upset',
+      value: chance(upset.chance),
+      playerId: upset.playerId,
+      detail: `won ${upset.game.name} on ${formatDate(upset.session.played_at)} with a ${chance(upset.chance)} chance`,
+      link: `/session/${upset.session.id}`,
+    },
+    peak && {
+      icon: <Mountain className="text-emerald-400" />,
+      title: 'Highest rating ever',
+      value: String(Math.round(peak.rating)),
+      playerId: peak.playerId,
+      detail: `Reached on ${formatDate(peak.date)}`,
+      link: `/session/${peak.sessionId}`,
     },
     r.longestWinStreak && {
       icon: <Flame className="text-orange-500" />,
@@ -445,6 +535,11 @@ function RecordsTab({ data }: { data: AppData }) {
       ))}
     </div>
   )
+}
+
+/** A win probability as a percentage; never rounds a real chance down to 0%. */
+function chance(p: number) {
+  return p > 0 && p < 0.01 ? '<1%' : pct(p)
 }
 
 function PlayerName({ id }: { id: string }) {

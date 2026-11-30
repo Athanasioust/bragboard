@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Check, Crown, Lock, SlidersHorizontal, Trophy, X } from 'lucide-react'
 import { useData } from '../state/DataContext'
-import { computeResults, type ComputedResult } from '../lib/scoring'
+import { computeResults, isKnockedOut, type ComputedResult } from '../lib/scoring'
 import { todayISO } from '../lib/date'
 import { ordinal } from '../lib/format'
 import { withAlpha, contrastText } from '../lib/colors'
@@ -94,7 +94,10 @@ export default function LogGame() {
     setWinners((w) => w.filter((x) => x !== pid))
   }
 
-  const parsed = (pid: string) => parseScore(scores[pid])
+  // A player knocked out in the depths (Clank!) always scores 0, whatever was typed.
+  const knockedOut = (pid: string) => isKnockedOut(game, custom[pid])
+  const scoreFor = (pid: string, raw: string | undefined) => (knockedOut(pid) ? 0 : parseScore(raw))
+  const parsed = (pid: string) => scoreFor(pid, scores[pid])
   const rootRef = useRef<HTMLDivElement>(null)
 
   const auto: ComputedResult[] = useMemo(
@@ -106,7 +109,7 @@ export default function LogGame() {
             { winners, coopWon },
           )
         : [],
-    [game, selected, scores, winners, coopWon],
+    [game, selected, scores, winners, coopWon, custom],
   )
 
   const results: ComputedResult[] = override
@@ -143,7 +146,7 @@ export default function LogGame() {
     const liveNotes = root?.querySelector<HTMLTextAreaElement>('#notes')?.value ?? notes
     const finalResults = override
       ? results
-      : computeResults(game.scoring_type, selected.map((pid) => ({ player_id: pid, score: parseScore(liveScores[pid]) })), { winners, coopWon })
+      : computeResults(game.scoring_type, selected.map((pid) => ({ player_id: pid, score: scoreFor(pid, liveScores[pid]) })), { winners, coopWon })
     setScores(liveScores)
     setNotes(liveNotes)
     setSaving(true)
@@ -152,7 +155,7 @@ export default function LogGame() {
         { id: editId, game_id: game.id, played_at: date, notes: liveNotes.trim() || null, coop_won: game.scoring_type === 'coop' ? coopWon : null },
         finalResults.map((r) => ({
           player_id: r.player_id,
-          score: game.scoring_type === 'high_wins' || game.scoring_type === 'low_wins' ? parseScore(liveScores[r.player_id]) : null,
+          score: game.scoring_type === 'high_wins' || game.scoring_type === 'low_wins' ? scoreFor(r.player_id, liveScores[r.player_id]) : null,
           rank: r.rank,
           is_winner: r.is_winner,
           custom_values: cleanCustom(custom[r.player_id] ?? {}, game.custom_fields),
@@ -335,8 +338,10 @@ export default function LogGame() {
                         aria-label={`${p.name} score`}
                         data-score-for={pid}
                         placeholder="0"
-                        className="input w-24 text-center text-xl font-extrabold tabular-nums"
-                        value={scores[pid] ?? ''}
+                        className="input w-24 text-center text-xl font-extrabold tabular-nums disabled:opacity-60"
+                        disabled={knockedOut(pid)}
+                        title={knockedOut(pid) ? 'Knocked out in the depths: score is 0' : undefined}
+                        value={knockedOut(pid) ? '0' : (scores[pid] ?? '')}
                         onChange={(e) => setScores((s) => ({ ...s, [pid]: e.target.value.replace(/[^0-9.,-]/g, '') }))}
                       />
                     )}

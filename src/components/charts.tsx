@@ -8,6 +8,8 @@ import {
   LineChart,
   ReferenceLine,
   ResponsiveContainer,
+  Scatter,
+  ScatterChart,
   Tooltip,
   XAxis,
   YAxis,
@@ -173,6 +175,102 @@ export function SimpleBarChart({
           </Bar>
         </BarChart>
       </ResponsiveContainer>
+    </div>
+  )
+}
+
+export interface PlayerPoint {
+  player: Player
+  /** 0..1 */
+  x: number
+  /** 0..1 */
+  y: number
+}
+
+/** One dot per player in their color, both axes as percentages (0 to 100). */
+export function PlayerScatterChart({
+  points,
+  xLabel,
+  yLabel,
+  height = 260,
+}: {
+  points: PlayerPoint[]
+  xLabel: string
+  yLabel: string
+  height?: number
+}) {
+  const t = useChartTheme()
+  if (points.length === 0) return <div className="muted py-10 text-center text-sm">Not enough games yet.</div>
+  const pctTick = (v: number) => `${v}%`
+  return (
+    <div>
+      <div style={{ height }}>
+        <ResponsiveContainer width="100%" height="100%">
+          <ScatterChart margin={{ top: 8, right: 12, bottom: 0, left: -16 }}>
+            <CartesianGrid stroke={t.grid} />
+            <XAxis
+              type="number"
+              dataKey="x"
+              name={xLabel}
+              domain={[0, 100]}
+              ticks={[0, 25, 50, 75, 100]}
+              tickFormatter={pctTick}
+              stroke={t.axis}
+              fontSize={11}
+              tickLine={false}
+              axisLine={false}
+            />
+            <YAxis
+              type="number"
+              dataKey="y"
+              name={yLabel}
+              domain={[0, 100]}
+              ticks={[0, 25, 50, 75, 100]}
+              tickFormatter={pctTick}
+              stroke={t.axis}
+              fontSize={11}
+              tickLine={false}
+              axisLine={false}
+            />
+            <Tooltip
+              cursor={{ stroke: t.grid }}
+              content={({ active, payload }) => {
+                const d = active ? (payload?.[0]?.payload as { name: string; color: string; x: number; y: number } | undefined) : undefined
+                if (!d) return null
+                return (
+                  <div style={{ background: t.tooltipBg, border: `1px solid ${t.tooltipBorder}`, borderRadius: 12, fontSize: 12, padding: '6px 10px', color: t.text }}>
+                    <div style={{ color: d.color, fontWeight: 700 }}>{d.name}</div>
+                    <div>{xLabel}: {d.x}%</div>
+                    <div>{yLabel}: {d.y}%</div>
+                  </div>
+                )
+              }}
+            />
+            {points.map((p) => (
+              <Scatter
+                key={p.player.id}
+                name={p.player.name}
+                data={[{ x: Math.round(p.x * 100), y: Math.round(p.y * 100), name: p.player.name, color: p.player.color }]}
+                fill={p.player.color}
+                isAnimationActive={false}
+              />
+            ))}
+          </ScatterChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="mt-2 flex flex-wrap justify-center gap-1.5">
+        {points.map((p) => (
+          <span
+            key={p.player.id}
+            className="flex max-w-[11rem] min-w-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold"
+            title={p.player.name}
+            style={{ background: `${p.player.color}22`, color: p.player.color }}
+          >
+            <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.player.color }} />
+            <span className="min-w-0 truncate">{p.player.name}</span>
+          </span>
+        ))}
+      </div>
     </div>
   )
 }

@@ -33,7 +33,6 @@ export function demoData(): AppData {
   const clankFields: Game['custom_fields'] = [
     { key: 'escaped', label: 'Escaped', type: 'boolean' },
     { key: 'knocked_out_in_depths', label: 'Knocked out in the depths', type: 'boolean' },
-    { key: 'artifact_value', label: 'Artifact value', type: 'number' },
     { key: 'mastery_token', label: 'Mastery token', type: 'boolean' },
   ]
   const games: Game[] = [
@@ -57,9 +56,21 @@ export function demoData(): AppData {
     const count = 2 + Math.floor(rand() * 3)
     const who = shuffle(players).slice(0, count)
     const id = `s${i + 1}`
-    const scores = who.map((p) => {
+    const customs = who.map(() => {
+      const custom: Record<string, boolean | number> = {}
+      if (game.custom_fields.length) {
+        const escaped = rand() > 0.35
+        custom.escaped = escaped
+        custom.knocked_out_in_depths = !escaped && rand() > 0.5
+        custom.mastery_token = escaped && rand() > 0.5
+      }
+      return custom
+    })
+    const scores = who.map((p, idx) => {
       const base = game.id === 'g3' ? 90 : 60
-      return { player_id: p.id, score: game.scoring_type === 'high_wins' ? Math.round(base * skill[p.id] * (0.6 + rand() * 0.7)) : null }
+      // Knocked out in the depths always scores 0.
+      const score = customs[idx].knocked_out_in_depths === true ? 0 : Math.round(base * skill[p.id] * (0.6 + rand() * 0.7))
+      return { player_id: p.id, score: game.scoring_type === 'high_wins' ? score : null }
     })
     const winners = game.scoring_type === 'win_loss' ? [who.reduce((a, b) => (skill[a.id] * rand() > skill[b.id] * rand() ? a : b)).id] : undefined
     const coopWon = game.scoring_type === 'coop' ? rand() > 0.45 : null
@@ -72,21 +83,13 @@ export function demoData(): AppData {
       coop_won: coopWon,
       created_at: d.toISOString(),
       players: results.map((r, idx) => {
-        const custom: Record<string, boolean | number> = {}
-        if (game.custom_fields.length) {
-          const escaped = rand() > 0.35
-          custom.escaped = escaped
-          custom.knocked_out_in_depths = !escaped && rand() > 0.5
-          custom.artifact_value = Math.round(5 + rand() * 25)
-          custom.mastery_token = escaped && rand() > 0.5
-        }
         return {
           session_id: id,
           player_id: r.player_id,
           score: scores[idx].score,
           is_winner: r.is_winner,
           rank: r.rank,
-          custom_values: custom,
+          custom_values: customs[idx],
         }
       }),
     })

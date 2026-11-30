@@ -1,4 +1,4 @@
-import type { ScoringType } from './types'
+import type { CustomValues, Game, ScoringType } from './types'
 
 export interface ScoreEntry {
   player_id: string
@@ -63,4 +63,12 @@ export function ranksFromWinners(entries: { player_id: string; rank: number; is_
 
 function isNum(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
+}
+
+/** Clank!: a player knocked out in the depths (dead) always scores 0. */
+export const KNOCKED_OUT_KEY = 'knocked_out_in_depths'
+
+/** True when the game tracks "knocked out in the depths" and this player has it ticked. */
+export function isKnockedOut(game: Pick<Game, 'custom_fields'> | undefined, values: CustomValues | undefined): boolean {
+  return !!game && game.custom_fields.some((f) => f.key === KNOCKED_OUT_KEY) && values?.[KNOCKED_OUT_KEY] === true
 }

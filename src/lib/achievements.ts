@@ -28,6 +28,15 @@ export interface AchievementContext {
   countTrue: (key: string, gameFilter?: (g: Game) => boolean) => number
   /** Did this player finish above the given player in this session? */
   beat: (playerId: string) => boolean
+  /** Clank! wins so far, across every Clank! title. */
+  clankWins: number
+  /** How many different Clank! titles (game ids) this player has won. */
+  distinctClankGamesWon: number
+  /** This player's entry in their previous Clank! session (null if this is their first). */
+  previousClankEntry: SessionPlayer | null
+  /** Consecutive Clank! games (this player's own) in which they escaped / were knocked out in the depths. */
+  clankEscapeStreak: number
+  clankKnockoutStreak: number
 }
 
 export interface AchievementDef {
@@ -46,6 +55,16 @@ export interface EarnedAchievement {
 }
 
 export const isClank = (g: Game) => /clank/i.test(g.name)
+
+const flag = (e: SessionPlayer | null | undefined, key: string) => e?.custom_values?.[key] === true
+const escaped = (e: SessionPlayer | null | undefined) => flag(e, 'escaped')
+const knockedOut = (e: SessionPlayer | null | undefined) => flag(e, 'knocked_out_in_depths')
+
+/** Finished last (tied counts) while someone else finished above them. */
+const finishedWorst = (c: AchievementContext) =>
+  c.others.length > 0 &&
+  !c.others.some((o) => finishedAbove(c.entry, o, c.game)) &&
+  c.others.some((o) => finishedAbove(o, c.entry, c.game))
 
 /**
  * The list of achievements. To add one, append an object here: `check` runs
@@ -132,6 +151,90 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     icon: '🐉',
     check: (c) => c.countTrue('knocked_out_in_depths', isClank) >= 3,
   },
+  {
+    id: 'dungeon-lord',
+    name: 'Dungeon Lord',
+    description: 'Win 5 Clank! games',
+    icon: '👑',
+    check: (c) => c.clankWins >= 5,
+  },
+  {
+    id: 'smash-and-grab',
+    name: 'Smash and Grab',
+    description: 'Win a Clank! game without escaping or getting knocked out',
+    icon: '🏴‍☠️',
+    check: (c) => isClank(c.game) && c.won && !escaped(c.entry) && !knockedOut(c.entry),
+  },
+  {
+    id: 'lone-survivor',
+    name: 'Lone Survivor',
+    description: 'Be the only one to escape in a Clank! game with 3 or more players',
+    icon: '🦸',
+    check: (c) => isClank(c.game) && c.others.length >= 2 && escaped(c.entry) && !c.others.some(escaped),
+  },
+  {
+    id: 'total-party-kill',
+    name: 'Total Party Kill',
+    description: 'Everyone gets knocked out in the depths in a Clank! game',
+    icon: '🐉',
+    check: (c) => isClank(c.game) && knockedOut(c.entry) && c.others.every(knockedOut),
+  },
+  {
+    id: 'back-from-the-dead',
+    name: 'Back From the Dead',
+    description: 'Win a Clank! game right after getting knocked out in the depths in your last one',
+    icon: '🧟',
+    check: (c) => isClank(c.game) && c.won && knockedOut(c.previousClankEntry),
+  },
+  {
+    id: 'clean-getaway',
+    name: 'Clean Getaway',
+    description: 'Escape in 3 Clank! games in a row',
+    icon: '🏃‍♂️',
+    check: (c) => c.clankEscapeStreak >= 3,
+  },
+  {
+    id: 'greedy-goblin',
+    name: 'Greedy Goblin',
+    description: 'Get knocked out in the depths in 3 Clank! games in a row',
+    icon: '🎲',
+    check: (c) => c.clankKnockoutStreak >= 3,
+  },
+  {
+    id: 'dragons-favorite-meal',
+    name: "Dragon's Favorite Meal",
+    description: 'Get knocked out in the depths 10 times in Clank! games',
+    icon: '🍖',
+    check: (c) => c.countTrue('knocked_out_in_depths', isClank) >= 10,
+  },
+  {
+    id: 'master-thief',
+    name: 'Master Thief',
+    description: 'Earn the mastery token 5 times in Clank! games',
+    icon: '🎓',
+    check: (c) => c.countTrue('mastery_token', isClank) >= 5,
+  },
+  {
+    id: 'so-close',
+    name: 'So Close',
+    description: 'Escape with the mastery token in a Clank! game and still finish last',
+    icon: '😤',
+    check: (c) => isClank(c.game) && escaped(c.entry) && flag(c.entry, 'mastery_token') && finishedWorst(c),
+  },
+  {
+    id: 'treasure-hoarder',
+    name: 'Treasure Hoarder',
+    description: 'Score 100 or more in a single Clank! game',
+    icon: '💰',
+    check: (c) => isClank(c.game) && typeof c.entry.score === 'number' && c.entry.score >= 100,
+  },
+  {
+    id: 'explorer',
+    name: 'Explorer',
+    description: 'Win 2 different Clank! games',
+    icon: '🗺️',
+    check: (c) => c.distinctClankGamesWon >= 2,
+  },
 ]
 
 interface PlayerState {
@@ -142,6 +245,11 @@ interface PlayerState {
   /** key -> list of game ids where the field was true (one per session) */
   trueIn: Map<string, string[]>
   earned: Set<string>
+  clankWins: number
+  clankGamesWon: Set<string>
+  lastClankEntry: SessionPlayer | null
+  clankEscapeStreak: number
+  clankKnockoutStreak: number
 }
 
 /** Replay history and return every earned achievement, in the order earned. */
@@ -154,7 +262,23 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
 
   const get = (id: string) => {
     let s = state.get(id)
-    if (!s) state.set(id, (s = { winStreak: 0, lossStreak: 0, played: 0, games: new Set(), trueIn: new Map(), earned: new Set() }))
+    if (!s)
+      state.set(
+        id,
+        (s = {
+          winStreak: 0,
+          lossStreak: 0,
+          played: 0,
+          games: new Set(),
+          trueIn: new Map(),
+          earned: new Set(),
+          clankWins: 0,
+          clankGamesWon: new Set(),
+          lastClankEntry: null,
+          clankEscapeStreak: 0,
+          clankKnockoutStreak: 0,
+        }),
+      )
     return s
   }
 
@@ -187,6 +311,16 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
           st.trueIn.set(key, list)
         }
       }
+      const previousClankEntry = st.lastClankEntry
+      if (isClank(game)) {
+        if (won) {
+          st.clankWins++
+          st.clankGamesWon.add(game.id)
+        }
+        st.clankEscapeStreak = escaped(entry) ? st.clankEscapeStreak + 1 : 0
+        st.clankKnockoutStreak = knockedOut(entry) ? st.clankKnockoutStreak + 1 : 0
+        st.lastClankEntry = entry
+      }
 
       const ctx: AchievementContext = {
         player,
@@ -210,6 +344,11 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
           const other = session.players.find((p) => p.player_id === otherId)
           return !!other && finishedAbove(entry, other, game)
         },
+        clankWins: st.clankWins,
+        distinctClankGamesWon: st.clankGamesWon.size,
+        previousClankEntry,
+        clankEscapeStreak: st.clankEscapeStreak,
+        clankKnockoutStreak: st.clankKnockoutStreak,
       }
 
       for (const def of defs) {

@@ -170,13 +170,11 @@ insert into public.games (name, scoring_type, custom_fields) values
   ('Clank!', 'high_wins', '[
     {"key": "escaped", "label": "Escaped", "type": "boolean"},
     {"key": "knocked_out_in_depths", "label": "Knocked out in the depths", "type": "boolean"},
-    {"key": "artifact_value", "label": "Artifact value", "type": "number"},
     {"key": "mastery_token", "label": "Mastery token", "type": "boolean"}
   ]'::jsonb),
   ('Clank! Catacombs', 'high_wins', '[
     {"key": "escaped", "label": "Escaped", "type": "boolean"},
     {"key": "knocked_out_in_depths", "label": "Knocked out in the depths", "type": "boolean"},
-    {"key": "artifact_value", "label": "Artifact value", "type": "number"},
     {"key": "mastery_token", "label": "Mastery token", "type": "boolean"}
   ]'::jsonb),
   ('Ticket to Ride', 'high_wins', '[]'::jsonb),

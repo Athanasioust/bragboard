@@ -126,6 +126,104 @@ describe('Clank! achievements', () => {
   })
 })
 
+describe('more Clank! achievements', () => {
+  type Flags = Record<string, Record<string, boolean>>
+  const catacombs = { ...game('catacombs', 'high_wins'), name: 'Clank! Catacombs' }
+  const games = [...allGames, catacombs]
+  const ids = (sessions: Session[], playerId: string) => earnedIds(sessions, playerId, games)
+  const cl = (n: number, scores: Record<string, number>, custom: Flags = {}, g = clank) => session(g, day(n), scores, { custom })
+  const ESC = { escaped: true }
+  const KO = { knocked_out_in_depths: true }
+
+  it('Dungeon Lord after 5 Clank! wins, not 4, and other games do not count', () => {
+    const s = Array.from({ length: 5 }, (_, i) => cl(i, { a: 10, b: 5 }))
+    expect(ids(s, 'a')).toContain('dungeon-lord')
+    expect(ids(s.slice(1), 'a')).not.toContain('dungeon-lord')
+    expect(ids([...s.slice(1), session(high, day(9), { a: 10, b: 5 })], 'a')).not.toContain('dungeon-lord')
+  })
+
+  it('Dungeon Lord counts wins across Clank! titles', () => {
+    const s = [...Array.from({ length: 4 }, (_, i) => cl(i, { a: 10, b: 5 })), cl(5, { a: 10, b: 5 }, {}, catacombs)]
+    expect(ids(s, 'a')).toContain('dungeon-lord')
+  })
+
+  it('Smash and Grab: win without escaping or being knocked out', () => {
+    expect(ids([cl(0, { a: 10, b: 5 }, { b: ESC })], 'a')).toContain('smash-and-grab')
+    expect(ids([cl(0, { a: 10, b: 5 }, { a: ESC })], 'a')).not.toContain('smash-and-grab')
+    expect(ids([cl(0, { a: 10, b: 5 })], 'b')).not.toContain('smash-and-grab')
+    expect(ids([session(high, day(0), { a: 10, b: 5 })], 'a')).not.toContain('smash-and-grab')
+  })
+
+  it('Lone Survivor: the only escapee with 3+ players', () => {
+    expect(ids([cl(0, { a: 10, b: 5, c: 0 }, { a: ESC, c: KO })], 'a')).toContain('lone-survivor')
+    expect(ids([cl(0, { a: 10, b: 5, c: 0 }, { a: ESC, b: ESC })], 'a')).not.toContain('lone-survivor')
+    expect(ids([cl(0, { a: 10, b: 5 }, { a: ESC })], 'a')).not.toContain('lone-survivor')
+    expect(ids([cl(0, { a: 10, b: 5, c: 0 }, { b: ESC })], 'a')).not.toContain('lone-survivor')
+  })
+
+  it('Total Party Kill: everyone knocked out, awarded to all', () => {
+    const tpk = [cl(0, { a: 0, b: 0, c: 0 }, { a: KO, b: KO, c: KO })]
+    for (const p of ['a', 'b', 'c']) expect(ids(tpk, p)).toContain('total-party-kill')
+    expect(ids([cl(0, { a: 0, b: 0, c: 5 }, { a: KO, b: KO, c: ESC })], 'a')).not.toContain('total-party-kill')
+  })
+
+  it('Back From the Dead: win right after being knocked out in your previous Clank! game', () => {
+    const ko = cl(0, { a: 0, b: 5 }, { a: KO })
+    expect(ids([ko, cl(1, { a: 10, b: 5 })], 'a')).toContain('back-from-the-dead')
+    // Non-Clank! games in between do not matter.
+    expect(ids([ko, session(high, day(1), { b: 10, a: 5 }), cl(2, { a: 10, b: 5 })], 'a')).toContain('back-from-the-dead')
+    // A Clank! game in between does.
+    expect(ids([ko, cl(1, { b: 10, a: 5 }), cl(2, { a: 10, b: 5 })], 'a')).not.toContain('back-from-the-dead')
+    expect(ids([cl(0, { a: 10, b: 5 })], 'a')).not.toContain('back-from-the-dead')
+  })
+
+  it('Clean Getaway: escape in 3 consecutive Clank! games', () => {
+    const esc = (n: number) => cl(n, { a: 10, b: 5 }, { a: ESC })
+    expect(ids([esc(0), esc(1), esc(2)], 'a')).toContain('clean-getaway')
+    expect(ids([esc(0), session(high, day(1), { a: 1, b: 2 }), esc(2), esc(3)], 'a')).toContain('clean-getaway')
+    expect(ids([esc(0), esc(1), cl(2, { a: 10, b: 5 }), esc(3)], 'a')).not.toContain('clean-getaway')
+  })
+
+  it('Greedy Goblin: knocked out in 3 consecutive Clank! games', () => {
+    const ko = (n: number) => cl(n, { a: 0, b: 5 }, { a: KO })
+    expect(ids([ko(0), ko(1), ko(2)], 'a')).toContain('greedy-goblin')
+    expect(ids([ko(0), ko(1), cl(2, { a: 10, b: 5 }), ko(3)], 'a')).not.toContain('greedy-goblin')
+  })
+
+  it("Dragon's Favorite Meal after 10 knockouts in the depths", () => {
+    const s = Array.from({ length: 10 }, (_, i) => cl(i * 2, { a: 0, b: 5 }, { a: KO }))
+    expect(ids(s, 'a')).toContain('dragons-favorite-meal')
+    expect(ids(s.slice(1), 'a')).not.toContain('dragons-favorite-meal')
+  })
+
+  it('Master Thief after 5 mastery tokens', () => {
+    const s = Array.from({ length: 5 }, (_, i) => cl(i, { a: 5, b: 10 }, { a: { mastery_token: true } }))
+    expect(ids(s, 'a')).toContain('master-thief')
+    expect(ids(s.slice(1), 'a')).not.toContain('master-thief')
+  })
+
+  it('So Close: escaped with the mastery token but finished last', () => {
+    const flags = { escaped: true, mastery_token: true }
+    expect(ids([cl(0, { a: 5, b: 10, c: 8 }, { a: flags })], 'a')).toContain('so-close')
+    expect(ids([cl(0, { a: 9, b: 10, c: 8 }, { a: flags })], 'a')).not.toContain('so-close')
+    expect(ids([cl(0, { a: 5, b: 10 }, { a: ESC })], 'a')).not.toContain('so-close')
+    // Everyone tied is not "worst".
+    expect(ids([cl(0, { a: 5, b: 5 }, { a: flags })], 'a')).not.toContain('so-close')
+  })
+
+  it('Treasure Hoarder: 100+ points in one Clank! game', () => {
+    expect(ids([cl(0, { a: 100, b: 5 })], 'a')).toContain('treasure-hoarder')
+    expect(ids([cl(0, { a: 99, b: 5 })], 'a')).not.toContain('treasure-hoarder')
+    expect(ids([session(high, day(0), { a: 150, b: 5 })], 'a')).not.toContain('treasure-hoarder')
+  })
+
+  it('Explorer: wins in 2 different Clank! titles', () => {
+    expect(ids([cl(0, { a: 10, b: 5 }), cl(1, { a: 10, b: 5 }, {}, catacombs)], 'a')).toContain('explorer')
+    expect(ids([cl(0, { a: 10, b: 5 }), cl(1, { a: 10, b: 5 })], 'a')).not.toContain('explorer')
+    expect(ids([cl(0, { a: 10, b: 5 }), cl(1, { b: 10, a: 5 }, {}, catacombs)], 'a')).not.toContain('explorer')
+  })
+})
+
 describe('extensibility', () => {
   it('accepts custom achievement definitions', () => {
     const firstWin: AchievementDef = { id: 'first-win', name: 'First blood', description: 'Win a game', icon: '🩸', check: (c) => c.won }

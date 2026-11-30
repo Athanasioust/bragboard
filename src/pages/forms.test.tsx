@@ -181,4 +181,35 @@ describe('Log a game', () => {
     expect(screen.getByText('p1:80:loss')).toBeTruthy() // Alex
     expect(screen.getByText('notes:close one')).toBeTruthy()
   })
+
+  it('scores 0 for a Clank! player knocked out in the depths', async () => {
+    renderAt(
+      '/log',
+      <>
+        <Route path="/log" element={<LogGame />} />
+        <Route path="/session/:id" element={<SavedSession />} />
+      </>,
+    )
+    await userEvent.click(await screen.findByRole('button', { name: /^🎲 ?Clank!$/ }))
+    for (const name of ['Alex', 'Sam', 'Jordan', 'Riley', 'Casey']) {
+      if (screen.queryByLabelText(`${name} score`)) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
+    }
+    await userEvent.click(screen.getAllByRole('button', { name: /Alex/ })[0])
+    await userEvent.click(screen.getAllByRole('button', { name: /Sam/ })[0])
+
+    const alexScore = screen.getByLabelText('Alex score') as HTMLInputElement
+    await userEvent.type(alexScore, '80')
+    await userEvent.type(screen.getByLabelText('Sam score'), '30')
+    const alexCard = alexScore.closest('.card') as HTMLElement
+    await userEvent.click(within(alexCard).getByRole('button', { name: /Knocked out in the depths/ }))
+
+    expect(alexScore.disabled).toBe(true)
+    expect(alexScore.value).toBe('0')
+    expect(within(alexCard).queryByText(/Artifact/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+
+    expect(await screen.findByText('p2:30:win')).toBeTruthy() // Sam
+    expect(screen.getByText('p1:0:loss')).toBeTruthy() // Alex
+  })
 })

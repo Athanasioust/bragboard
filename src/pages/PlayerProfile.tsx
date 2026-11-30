@@ -11,6 +11,7 @@ import {
   rivals,
 } from '../lib/stats'
 import { computeRatings, START_RATING } from '../lib/elo'
+import { peakRatings } from '../lib/eloStats'
 import { ACHIEVEMENTS, achievementsFor, computeAchievements } from '../lib/achievements'
 import { num, pct } from '../lib/format'
 import { formatDate } from '../lib/date'
@@ -36,6 +37,7 @@ export default function PlayerProfile() {
   const { nemesis, victim } = useMemo(() => rivals(data, id), [data, id])
   const earned = useMemo(() => achievementsFor(computeAchievements(data), id), [data, id])
   const ratingRows = useMemo(() => (player ? ratingOverTime(data, [id], ratingGame || undefined) : []), [data, id, ratingGame, player])
+  const peak = useMemo(() => peakRatings(data, ratingGame || undefined).get(id), [data, id, ratingGame])
 
   const perGame = useMemo(() => {
     const out = new Map<string, { played: number; wins: number; best: number | null }>()
@@ -125,6 +127,14 @@ export default function PlayerProfile() {
           </select>
         </div>
         <PlayerLineChart rows={ratingRows} players={[player]} baseline={START_RATING} height={220} />
+        {peak && (
+          <p className="muted mt-2 text-center text-xs">
+            Peak: <span className="font-bold tabular-nums">{Math.round(peak.rating)}</span> on{' '}
+            <Link to={`/session/${peak.sessionId}`} className="font-semibold" style={{ color: player.color }}>
+              {formatDate(peak.date)}
+            </Link>
+          </p>
+        )}
       </section>
 
       <section className="card">

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { computeResults } from './scoring'
+import { computeResults, isKnockedOut } from './scoring'
 
 const byId = (rs: ReturnType<typeof computeResults>) => Object.fromEntries(rs.map((r) => [r.player_id, r]))
 
@@ -87,5 +87,18 @@ describe('computeResults', () => {
     expect(won.every((r) => r.is_winner && r.rank === 1)).toBe(true)
     const lost = computeResults('coop', [{ player_id: 'a', score: null }], { coopWon: false })
     expect(lost[0].is_winner).toBe(false)
+  })
+})
+
+describe('isKnockedOut', () => {
+  const clank = { custom_fields: [{ key: 'knocked_out_in_depths', label: 'Knocked out in the depths', type: 'boolean' as const }] }
+  const other = { custom_fields: [] }
+
+  it('is true only when the game tracks the field and it is ticked', () => {
+    expect(isKnockedOut(clank, { knocked_out_in_depths: true })).toBe(true)
+    expect(isKnockedOut(clank, { knocked_out_in_depths: false })).toBe(false)
+    expect(isKnockedOut(clank, {})).toBe(false)
+    expect(isKnockedOut(other, { knocked_out_in_depths: true })).toBe(false)
+    expect(isKnockedOut(undefined, { knocked_out_in_depths: true })).toBe(false)
   })
 })
