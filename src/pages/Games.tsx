@@ -4,6 +4,7 @@ import { useData } from '../state/DataContext'
 import { SCORING_LABELS, type CustomField, type CustomFieldType, type Game, type ScoringType } from '../lib/types'
 import { ConfirmDialog, EmptyState, ErrorText, Modal, PageHeader, errorMessage } from '../components/ui'
 import { Link } from 'react-router-dom'
+import { MASTERY_KEY, isClankOutcomeGame } from '../lib/clank'
 
 export default function Games() {
   const { data, isAdmin } = useData()
@@ -86,6 +87,7 @@ export function GameForm({ game, played, onClose }: { game: Partial<Game>; playe
     setFields((fs) => fs.map((f, j) => (j === i ? { ...f, ...patch } : f)))
 
   const nameRef = useRef<HTMLInputElement>(null)
+  const outcomeGame = isClankOutcomeGame({ custom_fields: fields })
 
   async function submit() {
     // Read the field itself (see PlayerForm): mobile keyboards can run ahead of React state.
@@ -176,6 +178,12 @@ export function GameForm({ game, played, onClose }: { game: Partial<Game>; playe
 
         <div>
           <span className="label">Custom fields (tracked per player)</span>
+          {outcomeGame && (
+            <p className="muted mb-2 text-xs">
+              Clank!: when logging, Escaped, Knocked out in the depths and Mastery token are filled in by one picker per
+              player (Escaped, Rescued or Depths).
+            </p>
+          )}
           <div className="flex flex-col gap-2">
             {fields.map((f, i) => (
               <div key={i} className="rounded-xl border border-slate-200 p-2.5 dark:border-white/10">
@@ -205,6 +213,11 @@ export function GameForm({ game, played, onClose }: { game: Partial<Game>; playe
                   />
                 )}
                 {f.key && <div className="muted mt-1 text-[11px]">key: {f.key}</div>}
+                {outcomeGame && f.key === MASTERY_KEY && (
+                  <div className="mt-1 text-[11px] font-semibold text-brand-600 dark:text-brand-400">
+                    Set automatically: every player who escapes gets the Mastery token.
+                  </div>
+                )}
               </div>
             ))}
             <button type="button" className="btn-secondary" onClick={() => setFields((fs) => [...fs, { key: '', label: '', type: 'boolean' }])}>

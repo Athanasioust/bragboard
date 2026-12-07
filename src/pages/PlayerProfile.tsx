@@ -19,7 +19,8 @@ import { withAlpha } from '../lib/colors'
 import { Avatar, EmptyState, Stat } from '../components/ui'
 import { PlayerLineChart } from '../components/charts'
 import { SessionCard } from '../components/SessionCard'
-import { CustomFieldStats } from './Stats'
+import { CharacterTable, CustomFieldStats } from './Stats'
+import { playerCharacterStats } from '../lib/clankStats'
 
 export default function PlayerProfile() {
   const { id = '' } = useParams()
@@ -38,6 +39,7 @@ export default function PlayerProfile() {
   const earned = useMemo(() => achievementsFor(computeAchievements(data), id), [data, id])
   const ratingRows = useMemo(() => (player ? ratingOverTime(data, [id], ratingGame || undefined) : []), [data, id, ratingGame, player])
   const peak = useMemo(() => peakRatings(data, ratingGame || undefined).get(id), [data, id, ratingGame])
+  const characters = useMemo(() => playerCharacterStats(data, id), [data, id])
 
   const perGame = useMemo(() => {
     const out = new Map<string, { played: number; wins: number; best: number | null }>()
@@ -196,6 +198,14 @@ export default function PlayerProfile() {
       )}
 
       {fieldStats.length > 0 && <CustomFieldStats stats={fieldStats} single />}
+
+      {characters.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Characters</h2>
+          <p className="muted -mt-1 mb-2 text-xs">Clank! Adventuring Party</p>
+          <CharacterTable rows={characters} />
+        </section>
+      )}
 
       {timeline.length > 0 && (
         <section>

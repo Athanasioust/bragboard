@@ -1,5 +1,6 @@
 import type { AppData, CustomField, Game, Player, Session, SessionPlayer } from './types'
 import { computeRatings, START_RATING } from './elo'
+import { isClankOutcomeGame, MASTERY_KEY } from './clank'
 
 // ---------------------------------------------------------------------
 // Conventions
@@ -413,7 +414,13 @@ export interface CustomFieldStat {
 export function customFieldStats(data: AppData, gameIds: string[]): CustomFieldStat[] {
   const games = data.games.filter((g) => gameIds.includes(g.id))
   const fields = new Map<string, CustomField>()
-  for (const g of games) for (const f of g.custom_fields) if (!fields.has(f.key)) fields.set(f.key, f)
+  for (const g of games) {
+    for (const f of g.custom_fields) {
+      // Clank! outcome games: the Mastery token always equals Escaped, so showing it twice only confuses.
+      if (f.key === MASTERY_KEY && isClankOutcomeGame(g)) continue
+      if (!fields.has(f.key)) fields.set(f.key, f)
+    }
+  }
   const sessions = data.sessions.filter((s) => gameIds.includes(s.game_id))
 
   return [...fields.values()]

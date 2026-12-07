@@ -1,6 +1,7 @@
 import { computeResults } from './scoring'
 import { toISODate } from './date'
-import type { AppData, Game, Player, Session } from './types'
+import type { AppData, CustomValues, Game, Player, Session } from './types'
+import { ADVENTURING_PARTY, AP_CHARACTERS, CHARACTER_KEY, isClankOutcomeGame, outcomeFromValues, outcomeToValues, type ClankOutcome } from './clank'
 
 /**
  * Deterministic sample data, shown when Supabase isn't configured yet so the
@@ -56,20 +57,25 @@ export function demoData(): AppData {
     const count = 2 + Math.floor(rand() * 3)
     const who = shuffle(players).slice(0, count)
     const id = `s${i + 1}`
-    const customs = who.map(() => {
-      const custom: Record<string, boolean | number> = {}
-      if (game.custom_fields.length) {
-        const escaped = rand() > 0.35
-        custom.escaped = escaped
-        custom.knocked_out_in_depths = !escaped && rand() > 0.5
-        custom.mastery_token = escaped && rand() > 0.5
+    const clank = isClankOutcomeGame(game)
+    // About half of the later Clank! games use the Adventuring Party expansion.
+    const expansions = clank && i >= 30 && rand() > 0.5 ? [ADVENTURING_PARTY] : []
+    const characters = shuffle(AP_CHARACTERS)
+    const customs = who.map((_, idx) => {
+      const custom: CustomValues = {}
+      if (clank) {
+        const r = rand()
+        const outcome: ClankOutcome = r < 0.6 ? 'escaped' : r < 0.8 ? 'rescued' : 'depths'
+        Object.assign(custom, outcomeToValues(outcome))
+        // Now and then someone sticks with the standard starting deck.
+        if (expansions.length && rand() > 0.15) custom[CHARACTER_KEY] = characters[idx].id
       }
       return custom
     })
     const scores = who.map((p, idx) => {
       const base = game.id === 'g3' ? 90 : 60
       // Knocked out in the depths always scores 0.
-      const score = customs[idx].knocked_out_in_depths === true ? 0 : Math.round(base * skill[p.id] * (0.6 + rand() * 0.7))
+      const score = outcomeFromValues(customs[idx]) === 'depths' ? 0 : Math.round(base * skill[p.id] * (0.6 + rand() * 0.7))
       return { player_id: p.id, score: game.scoring_type === 'high_wins' ? score : null }
     })
     const winners = game.scoring_type === 'win_loss' ? [who.reduce((a, b) => (skill[a.id] * rand() > skill[b.id] * rand() ? a : b)).id] : undefined
@@ -81,6 +87,7 @@ export function demoData(): AppData {
       played_at: toISODate(d),
       notes: rand() > 0.85 ? pick(['Epic comeback!', 'Rematch next week', 'Someone flipped the table', 'Close one']) : null,
       coop_won: coopWon,
+      expansions,
       created_at: d.toISOString(),
       players: results.map((r, idx) => {
         return {

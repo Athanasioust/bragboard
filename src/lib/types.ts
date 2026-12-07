@@ -46,6 +46,8 @@ export interface Session {
   played_at: string // YYYY-MM-DD
   notes: string | null
   coop_won: boolean | null
+  /** Expansion ids used in this session (Clank! only for now), e.g. ["adventuring_party"]. */
+  expansions: string[]
   created_at: string
   players: SessionPlayer[]
 }

@@ -1,4 +1,5 @@
 import type { CustomValues, Game, ScoringType } from './types'
+import { isClankOutcomeGame, outcomeFromValues } from './clank'
 
 export interface ScoreEntry {
   player_id: string
@@ -68,7 +69,12 @@ function isNum(v: unknown): v is number {
 /** Clank!: a player knocked out in the depths (dead) always scores 0. */
 export const KNOCKED_OUT_KEY = 'knocked_out_in_depths'
 
-/** True when the game tracks "knocked out in the depths" and this player has it ticked. */
+/**
+ * True when the game tracks "knocked out in the depths" and this player ended there.
+ * For Clank! outcome games the stored outcome takes precedence over the older boolean.
+ */
 export function isKnockedOut(game: Pick<Game, 'custom_fields'> | undefined, values: CustomValues | undefined): boolean {
-  return !!game && game.custom_fields.some((f) => f.key === KNOCKED_OUT_KEY) && values?.[KNOCKED_OUT_KEY] === true
+  if (!game || !game.custom_fields.some((f) => f.key === KNOCKED_OUT_KEY)) return false
+  if (isClankOutcomeGame(game)) return outcomeFromValues(values) === 'depths'
+  return values?.[KNOCKED_OUT_KEY] === true
 }

@@ -1,6 +1,7 @@
 import type { AppData, Game, Player, Session, SessionPlayer } from './types'
 import { sessionDeltas, START_RATING, topRated, type Ratings } from './elo'
 import { finishedAbove, indexBy, isCompetitive, winningMargin } from './stats'
+import { ADVENTURING_PARTY, hasExpansion, isClank, sessionCharacter } from './clank'
 
 /**
  * Everything an achievement can look at, from one player's point of view,
@@ -37,6 +38,10 @@ export interface AchievementContext {
   /** Consecutive Clank! games (this player's own) in which they escaped / were knocked out in the depths. */
   clankEscapeStreak: number
   clankKnockoutStreak: number
+  /** Clank! games played with the Adventuring Party expansion. */
+  partyGames: number
+  /** Adventuring Party character id -> Clank! wins with that character. */
+  characterWins: ReadonlyMap<string, number>
 }
 
 export interface AchievementDef {
@@ -54,7 +59,8 @@ export interface EarnedAchievement {
   date: string
 }
 
-export const isClank = (g: Game) => /clank/i.test(g.name)
+// isClank lives in ./clank; re-exported so existing imports keep working.
+export { isClank }
 
 const flag = (e: SessionPlayer | null | undefined, key: string) => e?.custom_values?.[key] === true
 const escaped = (e: SessionPlayer | null | undefined) => flag(e, 'escaped')
@@ -235,6 +241,34 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     icon: '🗺️',
     check: (c) => c.distinctClankGamesWon >= 2,
   },
+  {
+    id: 'party-animal',
+    name: 'Party Animal',
+    description: 'Play 5 Clank! games with Adventuring Party',
+    icon: '🎉',
+    check: (c) => c.partyGames >= 5,
+  },
+  {
+    id: 'jack-of-all-trades',
+    name: 'Jack of All Trades',
+    description: 'Win Clank! with 3 different Adventuring Party characters',
+    icon: '🃏',
+    check: (c) => [...c.characterWins.values()].filter((n) => n > 0).length >= 3,
+  },
+  {
+    id: 'signature-move',
+    name: 'Signature Move',
+    description: 'Win 3 Clank! games with the same Adventuring Party character',
+    icon: '⭐',
+    check: (c) => [...c.characterWins.values()].some((n) => n >= 3),
+  },
+  {
+    id: 'full-house',
+    name: 'Full House',
+    description: 'Play a Clank! game with 6 players',
+    icon: '🏠',
+    check: (c) => isClank(c.game) && c.session.players.length >= 6,
+  },
 ]
 
 interface PlayerState {
@@ -250,6 +284,8 @@ interface PlayerState {
   lastClankEntry: SessionPlayer | null
   clankEscapeStreak: number
   clankKnockoutStreak: number
+  partyGames: number
+  characterWins: Map<string, number>
 }
 
 /** Replay history and return every earned achievement, in the order earned. */
@@ -277,6 +313,8 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
           lastClankEntry: null,
           clankEscapeStreak: 0,
           clankKnockoutStreak: 0,
+          partyGames: 0,
+          characterWins: new Map(),
         }),
       )
     return s
@@ -320,6 +358,11 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
         st.clankEscapeStreak = escaped(entry) ? st.clankEscapeStreak + 1 : 0
         st.clankKnockoutStreak = knockedOut(entry) ? st.clankKnockoutStreak + 1 : 0
         st.lastClankEntry = entry
+        if (hasExpansion(session, ADVENTURING_PARTY)) {
+          st.partyGames++
+          const character = sessionCharacter(session, entry)
+          if (character && won) st.characterWins.set(character, (st.characterWins.get(character) ?? 0) + 1)
+        }
       }
 
       const ctx: AchievementContext = {
@@ -349,6 +392,8 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
         previousClankEntry,
         clankEscapeStreak: st.clankEscapeStreak,
         clankKnockoutStreak: st.clankKnockoutStreak,
+        partyGames: st.partyGames,
+        characterWins: st.characterWins,
       }
 
       for (const def of defs) {

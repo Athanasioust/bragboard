@@ -61,8 +61,12 @@ create table if not exists public.sessions (
   played_at date not null default current_date,
   notes text,
   coop_won boolean,
+  expansions jsonb not null default '[]'::jsonb, -- expansion ids, e.g. ["adventuring_party"]
   created_at timestamptz not null default now()
 );
+
+-- Databases created before expansions existed.
+alter table public.sessions add column if not exists expansions jsonb not null default '[]'::jsonb;
 
 create table if not exists public.session_players (
   session_id uuid not null references public.sessions(id) on delete cascade,
@@ -110,7 +114,8 @@ end $$;
 -- ---------------------------------------------------------------------
 -- save_session: create or update a session and its players in one
 -- transaction. Runs with the caller's rights, so RLS still applies.
---   p_session: {id?, game_id, played_at, notes, coop_won}
+--   p_session: {id?, game_id, played_at, notes, coop_won, expansions?}
+--              (expansions missing or not an array = [])
 --   p_players: [{player_id, score, is_winner, rank, custom_values}]
 -- ---------------------------------------------------------------------
 create or replace function public.save_session(p_session jsonb, p_players jsonb)
@@ -121,6 +126,10 @@ set search_path = public
 as $$
 declare
   v_id uuid;
+  v_expansions jsonb := case
+    when jsonb_typeof(p_session->'expansions') = 'array' then p_session->'expansions'
+    else '[]'::jsonb
+  end;
 begin
   if not public.is_admin() then
     raise exception 'Only the admin can save sessions' using errcode = '42501';
@@ -129,12 +138,13 @@ begin
   v_id := nullif(p_session->>'id', '')::uuid;
 
   if v_id is null then
-    insert into public.sessions (game_id, played_at, notes, coop_won)
+    insert into public.sessions (game_id, played_at, notes, coop_won, expansions)
     values (
       (p_session->>'game_id')::uuid,
       coalesce((p_session->>'played_at')::date, current_date),
       nullif(p_session->>'notes', ''),
-      (p_session->>'coop_won')::boolean
+      (p_session->>'coop_won')::boolean,
+      v_expansions
     )
     returning id into v_id;
   else
@@ -142,7 +152,8 @@ begin
       game_id = (p_session->>'game_id')::uuid,
       played_at = coalesce((p_session->>'played_at')::date, current_date),
       notes = nullif(p_session->>'notes', ''),
-      coop_won = (p_session->>'coop_won')::boolean
+      coop_won = (p_session->>'coop_won')::boolean,
+      expansions = v_expansions
     where id = v_id;
     delete from public.session_players where session_id = v_id;
   end if;

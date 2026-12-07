@@ -1,4 +1,5 @@
-import type { AppData, SessionPlayer } from './types'
+import type { AppData, Session, SessionPlayer } from './types'
+import { ADVENTURING_PARTY, findCharacter, hasExpansion, isClank, sessionCharacter } from './clank'
 
 // Stats for Clank! games, built from the per-player custom fields
 // `escaped`, `knocked_out_in_depths` and `mastery_token`.
@@ -93,4 +94,69 @@ export function knockoutsByTableSize(data: AppData, gameId: string): TableSizeRo
     r.knockouts += s.players.filter(knockedOut).length
   }
   return [...rows.values()].filter((r) => r.games > 0).map((r) => ({ ...r, knockoutRate: r.knockouts / r.entries }))
+}
+
+// ---------------------------------------------------------------------
+// Adventuring Party characters
+// ---------------------------------------------------------------------
+
+export interface CharacterRow {
+  characterId: string
+  name: string
+  icon: string
+  played: number
+  wins: number
+  winRate: number
+  /** Average score, or null when none of the plays has a score. */
+  avgScore: number | null
+}
+
+function characterRows(plays: { session: Session; entry: SessionPlayer }[]): CharacterRow[] {
+  const rows = new Map<string, { played: number; wins: number; scoreSum: number; scored: number }>()
+  for (const { session, entry } of plays) {
+    const id = sessionCharacter(session, entry)
+    if (!id) continue
+    const r = rows.get(id) ?? { played: 0, wins: 0, scoreSum: 0, scored: 0 }
+    r.played++
+    if (entry.is_winner) r.wins++
+    if (typeof entry.score === 'number' && Number.isFinite(entry.score)) {
+      r.scoreSum += entry.score
+      r.scored++
+    }
+    rows.set(id, r)
+  }
+  return [...rows.entries()]
+    .map(([id, r]) => {
+      const c = findCharacter(id)!
+      return {
+        characterId: id,
+        name: c.name,
+        icon: c.icon,
+        played: r.played,
+        wins: r.wins,
+        winRate: r.played ? r.wins / r.played : 0,
+        avgScore: r.scored ? r.scoreSum / r.scored : null,
+      }
+    })
+    .sort((a, b) => b.played - a.played || b.wins - a.wins || a.name.localeCompare(b.name))
+}
+
+/** Per character in one Clank! game: times played, wins, win rate and average score. */
+export function characterStats(data: AppData, gameId: string): CharacterRow[] {
+  return characterRows(sessionsOf(data, gameId).flatMap((session) => session.players.map((entry) => ({ session, entry }))))
+}
+
+/** Per character one player has used, across every Clank! title. */
+export function playerCharacterStats(data: AppData, playerId: string): CharacterRow[] {
+  const clankIds = new Set(data.games.filter(isClank).map((g) => g.id))
+  return characterRows(
+    data.sessions
+      .filter((s) => clankIds.has(s.game_id))
+      .flatMap((session) => session.players.filter((e) => e.player_id === playerId).map((entry) => ({ session, entry }))),
+  )
+}
+
+/** Did any session of this game use Adventuring Party? */
+export function usesAdventuringParty(data: AppData, gameId: string): boolean {
+  return sessionsOf(data, gameId).some((s) => hasExpansion(s, ADVENTURING_PARTY))
 }

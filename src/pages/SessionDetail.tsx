@@ -7,6 +7,19 @@ import { num, ordinal } from '../lib/format'
 import { withAlpha } from '../lib/colors'
 import { winningMargin } from '../lib/stats'
 import { SCORING_LABELS } from '../lib/types'
+import {
+  ADVENTURING_PARTY,
+  OUTCOME_FIELD_KEYS,
+  OUTCOME_KEY,
+  findCharacter,
+  findExpansion,
+  hasExpansion,
+  isClank,
+  isClankOutcomeGame,
+  outcomeFromValues,
+  outcomeInfo,
+  sessionCharacter,
+} from '../lib/clank'
 import { Avatar, ConfirmDialog, EmptyState, ErrorText, errorMessage } from '../components/ui'
 
 export default function SessionDetail() {
@@ -24,6 +37,12 @@ export default function SessionDetail() {
   const sorted = [...session.players].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
   const margin = game ? winningMargin(session, game) : null
+  const outcomeGame = isClankOutcomeGame(game)
+  const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
+  // Outcome games show one outcome label instead of three separate yes/no values.
+  const fields = (game?.custom_fields ?? []).filter(
+    (f) => !(outcomeGame && (OUTCOME_FIELD_KEYS as readonly string[]).includes(f.key)) && f.key !== OUTCOME_KEY,
+  )
 
   async function remove() {
     setBusy(true)
@@ -49,6 +68,11 @@ export default function SessionDetail() {
             {formatDate(session.played_at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </div>
           {game && <div className="muted text-xs">{SCORING_LABELS[game.scoring_type]}</div>}
+          {party && (
+            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-bold text-brand-600 dark:text-brand-400">
+              🧭 {findExpansion(ADVENTURING_PARTY)?.name}
+            </span>
+          )}
         </div>
         {isAdmin && (
           <div className="flex gap-1">
@@ -75,7 +99,12 @@ export default function SessionDetail() {
       <div className="flex flex-col gap-2">
         {sorted.map((sp) => {
           const p = players.get(sp.player_id)
-          const fields = game?.custom_fields ?? []
+          const outcome = outcomeGame ? outcomeFromValues(sp.custom_values) : null
+          const character = party ? findCharacter(sessionCharacter(session, sp)) : undefined
+          const chips = fields.filter((f) => {
+            const v = sp.custom_values?.[f.key]
+            return !(v === undefined || v === null || v === '' || v === false)
+          })
           return (
             <div
               key={sp.player_id}
@@ -92,14 +121,23 @@ export default function SessionDetail() {
                     <span className="min-w-0 truncate">{p?.name}</span>
                     {sp.is_winner && game?.scoring_type !== 'coop' && <Crown size={18} className="shrink-0 text-amber-400" fill="currentColor" />}
                   </div>
+                  {character && (
+                    <div className="muted truncate text-xs font-semibold" title={character.name}>
+                      {character.icon} {character.name}
+                    </div>
+                  )}
                 </Link>
                 {scoreBased && <div className="text-2xl font-black tabular-nums">{num(sp.score)}</div>}
               </div>
-              {fields.length > 0 && (
+              {(outcome || chips.length > 0) && (
                 <div className="flex flex-wrap gap-1.5 pl-11">
-                  {fields.map((f) => {
+                  {outcome && (
+                    <span className="chip border-slate-300 py-0.5 text-xs font-bold dark:border-white/15">
+                      {outcomeInfo(outcome).icon} {outcomeInfo(outcome).label}
+                    </span>
+                  )}
+                  {chips.map((f) => {
                     const v = sp.custom_values?.[f.key]
-                    if (v === undefined || v === null || v === '' || v === false) return null
                     return (
                       <span key={f.key} className="chip border-slate-300 py-0.5 text-xs dark:border-white/15">
                         {f.type === 'boolean' ? `✓ ${f.label}` : `${f.label}: ${v}`}

@@ -5,6 +5,7 @@ import { useLookups } from '../state/DataContext'
 import { relativeDay } from '../lib/date'
 import { num } from '../lib/format'
 import { Avatar } from './ui'
+import { ADVENTURING_PARTY, findExpansion, hasExpansion, isClank } from '../lib/clank'
 
 export function SessionCard({ session }: { session: Session }) {
   const { players, games } = useLookups()
@@ -13,15 +14,21 @@ export function SessionCard({ session }: { session: Session }) {
   const winners = sorted.filter((p) => p.is_winner)
   const coop = game?.scoring_type === 'coop'
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
+  const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
 
   return (
     <Link to={`/session/${session.id}`} className="card block transition hover:border-brand-500/50 active:scale-[0.99]">
       <div className="mb-2 flex items-center justify-between gap-2">
         <div className="min-w-0 shrink">
           <div className="truncate font-bold">{game?.name ?? 'Unknown game'}</div>
-          <div className="muted flex items-center gap-1.5 text-xs">
-            {relativeDay(session.played_at)}
-            {session.notes && <StickyNote size={12} />}
+          <div className="muted flex min-w-0 items-center gap-1.5 text-xs">
+            <span className="shrink-0">{relativeDay(session.played_at)}</span>
+            {session.notes && <StickyNote size={12} className="shrink-0" />}
+            {party && (
+              <span className="truncate rounded-full bg-brand-500/15 px-1.5 py-px text-[10px] font-bold text-brand-600 dark:text-brand-400">
+                {findExpansion(ADVENTURING_PARTY)?.name}
+              </span>
+            )}
           </div>
         </div>
         {coop ? (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { escapeValue, knockoutsByTableSize, riskProfile } from './clankStats'
+import { characterStats, escapeValue, knockoutsByTableSize, playerCharacterStats, riskProfile, usesAdventuringParty } from './clankStats'
 import { appData, day, game, player, session } from './testUtils'
 import type { Session } from './types'
 
@@ -78,5 +78,64 @@ describe('knockoutsByTableSize', () => {
       { size: '2', games: 2, entries: 4, knockouts: 1, knockoutRate: 0.25 },
       { size: '5+', games: 1, entries: 5, knockouts: 3, knockoutRate: 0.6 },
     ])
+  })
+})
+
+describe('Adventuring Party characters', () => {
+  const AP = { expansions: ['adventuring_party'] }
+  const ap = (n: number, scores: Record<string, number | null>, chars: Record<string, string>, g = clank, opts = AP) =>
+    session(g, day(n), scores, { ...opts, custom: Object.fromEntries(Object.entries(chars).map(([p, c]) => [p, { ap_character: c }])) })
+
+  it('handles empty data and old sessions without expansions', () => {
+    expect(characterStats(data([]), 'clank')).toEqual([])
+    expect(playerCharacterStats(data([]), 'a')).toEqual([])
+    expect(usesAdventuringParty(data([]), 'clank')).toBe(false)
+    const old = cl(0, { a: 10, b: 5 })
+    delete (old as Partial<Session>).expansions
+    expect(characterStats(data([old]), 'clank')).toEqual([])
+    expect(usesAdventuringParty(data([old]), 'clank')).toBe(false)
+  })
+
+  it('counts plays, wins, win rate and average score per character', () => {
+    const sessions = [
+      ap(0, { a: 50, b: 30 }, { a: 'whiskers', b: 'garignar' }),
+      ap(1, { a: 20, b: 40 }, { a: 'whiskers', b: 'garignar' }),
+      ap(2, { a: 60, c: 10 }, { a: 'whiskers' }), // c: standard deck
+      ap(3, { a: 60, b: 10 }, { a: 'lenara', b: 'bogus' }, other), // other game
+    ]
+    const rows = characterStats(data(sessions), 'clank')
+    expect(rows.map((r) => r.characterId)).toEqual(['whiskers', 'garignar'])
+    expect(rows[0]).toMatchObject({ name: 'Whiskers', icon: '🐈', played: 3, wins: 2 })
+    expect(rows[0].winRate).toBeCloseTo(2 / 3)
+    expect(rows[0].avgScore).toBeCloseTo(130 / 3)
+    expect(rows[1]).toMatchObject({ played: 2, wins: 1, winRate: 0.5, avgScore: 35 })
+    expect(usesAdventuringParty(data(sessions), 'clank')).toBe(true)
+  })
+
+  it('ignores characters stored on sessions without the expansion', () => {
+    const s = ap(0, { a: 50, b: 30 }, { a: 'whiskers' }, clank, { expansions: [] })
+    expect(characterStats(data([s]), 'clank')).toEqual([])
+  })
+
+  it('average score is null (not NaN) when there are no scores', () => {
+    const rows = characterStats(data([ap(0, { a: null, b: null }, { a: 'agnet' })]), 'clank')
+    expect(rows[0].avgScore).toBeNull()
+    expect(rows[0].winRate).toBe(0)
+  })
+
+  it('per player, across every Clank! title, sorted by games played', () => {
+    const catacombs = { ...game('cat', 'high_wins'), name: 'Clank! Catacombs' }
+    const d = appData(players, [clank, catacombs, other], [
+      ap(0, { a: 50, b: 30 }, { a: 'dallan' }),
+      ap(1, { a: 10, b: 30 }, { a: 'agnet' }, catacombs),
+      ap(2, { a: 10, b: 30 }, { a: 'agnet' }),
+      ap(3, { a: 99, b: 30 }, { a: 'lenara' }, other),
+    ])
+    const rows = playerCharacterStats(d, 'a')
+    expect(rows.map((r) => [r.characterId, r.played, r.wins])).toEqual([
+      ['agnet', 2, 0],
+      ['dallan', 1, 1],
+    ])
+    expect(playerCharacterStats(d, 'b')).toEqual([])
   })
 })

@@ -7,7 +7,7 @@ import type { AppData, Game, Player, Session, SessionPlayer } from '../lib/types
 
 const CACHE_KEY = 'bragboard-cache-v1'
 
-export type SessionInput = Pick<Session, 'game_id' | 'played_at' | 'notes' | 'coop_won'> & { id?: string }
+export type SessionInput = Pick<Session, 'game_id' | 'played_at' | 'notes' | 'coop_won'> & { id?: string; expansions?: string[] }
 export type SessionPlayerInput = Omit<SessionPlayer, 'session_id'>
 
 export interface ExportPayload {
@@ -47,10 +47,19 @@ const EMPTY: AppData = { players: [], games: [], sessions: [] }
 function readCache(): AppData | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY)
-    return raw ? (JSON.parse(raw) as AppData) : null
+    if (!raw) return null
+    const data = JSON.parse(raw) as AppData
+    // Caches written before expansions existed have no `expansions` on sessions.
+    return { ...data, sessions: (data.sessions ?? []).map(withExpansions) }
   } catch {
     return null
   }
+}
+
+/** Old rows, caches and exports have no expansions: default to none. */
+function withExpansions<T extends { expansions?: unknown }>(s: T): T & { expansions: string[] } {
+  const list = Array.isArray(s.expansions) ? s.expansions.filter((x): x is string => typeof x === 'string') : []
+  return { ...s, expansions: list }
 }
 
 function num(v: unknown): number | null {
@@ -114,7 +123,7 @@ async function fetchEverything(): Promise<AppData> {
   return {
     players,
     games: games.map((g) => ({ ...g, custom_fields: Array.isArray(g.custom_fields) ? g.custom_fields : [] })),
-    sessions: sortSessions(sessions.map((s) => ({ ...s, players: bySession.get(s.id) ?? [] }))),
+    sessions: sortSessions(sessions.map((s) => ({ ...withExpansions(s), players: bySession.get(s.id) ?? [] }))),
   }
 }
 
@@ -128,7 +137,7 @@ export function payloadToAppData(payload: ExportPayload): AppData {
   return {
     players: payload.players,
     games: payload.games,
-    sessions: sortSessions(payload.sessions.map((s) => ({ ...s, players: bySession.get(s.id) ?? [] }))),
+    sessions: sortSessions(payload.sessions.map((s) => ({ ...withExpansions(s), players: bySession.get(s.id) ?? [] }))),
   }
 }
 
@@ -232,6 +241,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             played_at: s.played_at,
             notes: s.notes,
             coop_won: s.coop_won,
+            expansions: s.expansions ?? [],
             created_at: existing?.created_at ?? now(),
             players: players.map((p) => ({ ...p, session_id: id })),
           }
@@ -288,7 +298,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
       async saveSession(s, players) {
         if (!supabase) return demo.saveSession(s, players)
-        const res = check(await requireDb().rpc('save_session', { p_session: s, p_players: players }))
+        const res = check(
+          await requireDb().rpc('save_session', { p_session: { ...s, expansions: s.expansions ?? [] }, p_players: players }),
+        )
         await refresh()
         return res.data as string
       },

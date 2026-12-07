@@ -224,6 +224,69 @@ describe('more Clank! achievements', () => {
   })
 })
 
+describe('Adventuring Party achievements', () => {
+  const AP = ['adventuring_party']
+  /** A Clank! game a wins against b, a playing `character`. */
+  const apWin = (n: number, character: string | null, opts: { expansions?: string[]; winner?: string } = {}) => {
+    const winner = opts.winner ?? 'a'
+    const loser = winner === 'a' ? 'b' : 'a'
+    return session(clank, day(n), { [winner]: 10, [loser]: 5 }, {
+      expansions: opts.expansions ?? AP,
+      custom: character ? { a: { ap_character: character } } : {},
+    })
+  }
+
+  it('Party Animal after 5 Clank! games with Adventuring Party, win or lose', () => {
+    const four = [0, 1, 2, 3].map((n) => apWin(n, null, { winner: n % 2 ? 'a' : 'b' }))
+    expect(earnedIds(four, 'a')).not.toContain('party-animal')
+    expect(earnedIds([...four, apWin(4, null, { winner: 'b' })], 'a')).toContain('party-animal')
+    expect(earnedIds([...four, apWin(4, null, { winner: 'b' })], 'b')).toContain('party-animal')
+  })
+
+  it('Party Animal ignores games without the expansion and non-Clank! games', () => {
+    const s = [0, 1, 2, 3, 4].map((n) => apWin(n, null, { expansions: [] }))
+    expect(earnedIds(s, 'a')).not.toContain('party-animal')
+    const other = [0, 1, 2, 3, 4].map((n) => session(high, day(n), { a: 10, b: 5 }, { expansions: AP }))
+    expect(earnedIds(other, 'a')).not.toContain('party-animal')
+  })
+
+  it('Jack of All Trades: a win with 3 different characters', () => {
+    const two = [apWin(0, 'whiskers'), apWin(1, 'agnet'), apWin(2, 'agnet')]
+    expect(earnedIds(two, 'a')).not.toContain('jack-of-all-trades')
+    expect(earnedIds([...two, apWin(3, 'lenara')], 'a')).toContain('jack-of-all-trades')
+    // A loss with the third character does not count.
+    expect(earnedIds([...two, apWin(3, 'lenara', { winner: 'b' })], 'a')).not.toContain('jack-of-all-trades')
+  })
+
+  it('Signature Move: 3 wins with the same character', () => {
+    const s = [apWin(0, 'garignar'), apWin(1, 'garignar'), apWin(2, 'dallan')]
+    expect(earnedIds(s, 'a')).not.toContain('signature-move')
+    expect(earnedIds([...s, apWin(3, 'garignar')], 'a')).toContain('signature-move')
+  })
+
+  it('characters only count when the session used Adventuring Party', () => {
+    const s = [0, 1, 2].map((n) => apWin(n, 'garignar', { expansions: [] }))
+    expect(earnedIds(s, 'a')).not.toContain('signature-move')
+  })
+
+  it('old sessions without expansions do not crash', () => {
+    const s = apWin(0, 'garignar')
+    delete (s as Partial<Session>).expansions
+    expect(earnedIds([s], 'a')).not.toContain('party-animal')
+  })
+
+  it('Full House: a Clank! game with 6 players', () => {
+    const six = ['a', 'b', 'c', 'd', 'e', 'f']
+    const ps = six.map(player)
+    const scores = (n: number) => Object.fromEntries(six.slice(0, n).map((p, i) => [p, 10 - i]))
+    const fullHouse = (sessions: Session[]) =>
+      computeAchievements(appData(ps, [clank, high], sessions)).filter((e) => e.achievement.id === 'full-house').map((e) => e.playerId)
+    expect(fullHouse([session(clank, day(0), scores(5))])).toEqual([])
+    expect(fullHouse([session(clank, day(0), scores(6))])).toEqual(six)
+    expect(fullHouse([session(high, day(0), scores(6))])).toEqual([])
+  })
+})
+
 describe('extensibility', () => {
   it('accepts custom achievement definitions', () => {
     const firstWin: AchievementDef = { id: 'first-win', name: 'First blood', description: 'Win a game', icon: '🩸', check: (c) => c.won }

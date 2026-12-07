@@ -1,12 +1,27 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Check, Crown, Lock, SlidersHorizontal, Trophy, X } from 'lucide-react'
+import { Check, Crown, Lock, Plus, SlidersHorizontal, Trophy, X } from 'lucide-react'
 import { useData } from '../state/DataContext'
 import { computeResults, isKnockedOut, type ComputedResult } from '../lib/scoring'
 import { todayISO } from '../lib/date'
 import { ordinal } from '../lib/format'
 import { withAlpha, contrastText } from '../lib/colors'
 import type { CustomField, CustomValue, CustomValues, Game } from '../lib/types'
+import {
+  ADVENTURING_PARTY,
+  AP_CHARACTERS,
+  CHARACTER_KEY,
+  CLANK_OUTCOMES,
+  OUTCOME_FIELD_KEYS,
+  OUTCOME_KEY,
+  characterOf,
+  findExpansion,
+  isClank,
+  isClankOutcomeGame,
+  outcomeFromValues,
+  outcomeToValues,
+  type ClankOutcome,
+} from '../lib/clank'
 import { Avatar, EmptyState, ErrorText, PageHeader, errorMessage } from '../components/ui'
 import { celebrate } from '../components/confetti'
 
@@ -32,6 +47,7 @@ export default function LogGame() {
   const [winners, setWinners] = useState<string[]>([])
   const [coopWon, setCoopWon] = useState<boolean | null>(null)
   const [custom, setCustom] = useState<Record<string, CustomValues>>({})
+  const [expansions, setExpansions] = useState<string[]>([])
   const [notes, setNotes] = useState('')
   const [override, setOverride] = useState(false)
   const [manual, setManual] = useState<Record<string, { rank: number; is_winner: boolean }>>({})
@@ -52,9 +68,19 @@ export default function LogGame() {
       setScores(Object.fromEntries(editing.players.map((p) => [p.player_id, p.score == null ? '' : String(p.score)])))
       setWinners(editing.players.filter((p) => p.is_winner).map((p) => p.player_id))
       setCoopWon(editing.coop_won)
-      setCustom(Object.fromEntries(editing.players.map((p) => [p.player_id, p.custom_values ?? {}])))
-      setNotes(editing.notes ?? '')
       const g = data.games.find((x) => x.id === editing.game_id)
+      setCustom(
+        Object.fromEntries(
+          editing.players.map((p) => {
+            const values = p.custom_values ?? {}
+            // Old Clank! sessions only have the booleans: preselect the outcome they stand for.
+            const outcome = isClankOutcomeGame(g) ? outcomeFromValues(values) : null
+            return [p.player_id, outcome ? { ...values, ...outcomeToValues(outcome) } : values]
+          }),
+        ),
+      )
+      setExpansions(g && isClank(g) && Array.isArray(editing.expansions) ? editing.expansions : [])
+      setNotes(editing.notes ?? '')
       if (g) {
         const auto = computeResults(
           g.scoring_type,
@@ -77,6 +103,11 @@ export default function LogGame() {
   }, [data.games.length, editing, initialized])
 
   function pickGame(id: string) {
+    if (id !== gameId) {
+      // Expansions and their characters belong to the game that was picked.
+      setExpansions([])
+      setCustom((c) => Object.fromEntries(Object.entries(c).map(([pid, v]) => [pid, withoutCharacter(v)])))
+    }
     setGameId(id)
     setOverride(false)
     setWinners([])
@@ -92,6 +123,41 @@ export default function LogGame() {
   function togglePlayer(pid: string) {
     setSelected((cur) => (cur.includes(pid) ? cur.filter((x) => x !== pid) : [...cur, pid]))
     setWinners((w) => w.filter((x) => x !== pid))
+    // A player who leaves the table frees their character.
+    setCustom((c) => (c[pid] ? { ...c, [pid]: withoutCharacter(c[pid]) } : c))
+  }
+
+  const clank = !!game && isClank(game)
+  const outcomeGame = isClankOutcomeGame(game)
+  const party = clank && expansions.includes(ADVENTURING_PARTY)
+
+  function toggleParty() {
+    if (party) {
+      setExpansions((e) => e.filter((x) => x !== ADVENTURING_PARTY))
+      setCustom((c) => Object.fromEntries(Object.entries(c).map(([pid, v]) => [pid, withoutCharacter(v)])))
+    } else {
+      setExpansions((e) => [...e, ADVENTURING_PARTY])
+    }
+  }
+
+  function setOutcome(pid: string, outcome: ClankOutcome) {
+    setCustom((c) => ({ ...c, [pid]: { ...(c[pid] ?? {}), ...outcomeToValues(outcome) } }))
+  }
+
+  function setCharacter(pid: string, characterId: string) {
+    setCustom((c) => {
+      const rest = withoutCharacter(c[pid] ?? {})
+      return { ...c, [pid]: characterId ? { ...rest, [CHARACTER_KEY]: characterId } : rest }
+    })
+  }
+
+  /** Characters picked by the selected players, character id -> player id. */
+  const takenBy = new Map<string, string>()
+  if (party) {
+    for (const pid of selected) {
+      const ch = characterOf({ custom_values: custom[pid] ?? {} })
+      if (ch && !takenBy.has(ch)) takenBy.set(ch, pid)
+    }
   }
 
   // A player knocked out in the depths (Clank!) always scores 0, whatever was typed.
@@ -134,6 +200,15 @@ export default function LogGame() {
     if (selected.length === 0) return setError('Pick at least one player.')
     if (game.scoring_type === 'coop' && coopWon === null) return setError('Did you win or lose?')
     if (game.scoring_type === 'win_loss' && !override && winners.length === 0) return setError('Tap who won.')
+    if (outcomeGame) {
+      const missing = selected.find((pid) => outcomeFromValues(custom[pid]) === null)
+      if (missing) return setError(`Pick how ${data.players.find((p) => p.id === missing)?.name ?? 'every player'} ended the game`)
+    }
+    if (party) {
+      const chars = selected.map((pid) => characterOf({ custom_values: custom[pid] ?? {} })).filter(Boolean)
+      if (new Set(chars).size !== chars.length) return setError('Each character can only be played by one player.')
+    }
+    const saveExpansions = clank ? expansions.filter((e) => findExpansion(e)) : []
     setError(null)
     // Read typed values from the fields themselves: some mobile keyboards can leave
     // React state behind what the field shows (IME composition, autofill).
@@ -152,13 +227,20 @@ export default function LogGame() {
     setSaving(true)
     try {
       const id = await saveSession(
-        { id: editId, game_id: game.id, played_at: date, notes: liveNotes.trim() || null, coop_won: game.scoring_type === 'coop' ? coopWon : null },
+        {
+          id: editId,
+          game_id: game.id,
+          played_at: date,
+          notes: liveNotes.trim() || null,
+          coop_won: game.scoring_type === 'coop' ? coopWon : null,
+          expansions: saveExpansions,
+        },
         finalResults.map((r) => ({
           player_id: r.player_id,
           score: game.scoring_type === 'high_wins' || game.scoring_type === 'low_wins' ? scoreFor(r.player_id, liveScores[r.player_id]) : null,
           rank: r.rank,
           is_winner: r.is_winner,
-          custom_values: cleanCustom(custom[r.player_id] ?? {}, game.custom_fields),
+          custom_values: cleanCustom(custom[r.player_id] ?? {}, game, saveExpansions),
         })),
       )
       const winnerColors = finalResults
@@ -197,6 +279,10 @@ export default function LogGame() {
   }
 
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
+  // The outcome picker replaces the separate escaped / knocked out / mastery chips.
+  const otherFields = (game?.custom_fields ?? []).filter(
+    (f) => !(outcomeGame && (OUTCOME_FIELD_KEYS as readonly string[]).includes(f.key)) && f.key !== OUTCOME_KEY,
+  )
 
   return (
     <div className="animate-fade-up" ref={rootRef}>
@@ -233,6 +319,27 @@ export default function LogGame() {
         <label className="label" htmlFor="date">Date</label>
         <input id="date" type="date" className="input" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
       </section>
+
+      {/* Expansions (Clank! only) */}
+      {clank && (
+        <section className="mb-5">
+          <div className="label">Expansions</div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              aria-pressed={party}
+              onClick={toggleParty}
+              className={`chip min-h-11 px-4 text-sm font-bold ${
+                party ? 'border-brand-500 bg-brand-500/15 text-brand-600 dark:text-white' : 'border-slate-300 dark:border-white/15'
+              }`}
+            >
+              {party ? <Check size={16} /> : <Plus size={16} />}
+              {findExpansion(ADVENTURING_PARTY)?.name}
+            </button>
+          </div>
+          {party && <p className="muted mt-1.5 text-xs">Pick a character for each player, or keep the standard deck.</p>}
+        </section>
+      )}
 
       {/* Players */}
       <section className="mb-5">
@@ -389,9 +496,46 @@ export default function LogGame() {
                     </div>
                   )}
 
-                  {game.custom_fields.length > 0 && (
+                  {(outcomeGame || party) && (
+                    <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-white/10">
+                      {outcomeGame && (
+                        <OutcomePicker
+                          playerName={p.name}
+                          color={p.color}
+                          value={outcomeFromValues(custom[pid])}
+                          onChange={(o) => setOutcome(pid, o)}
+                        />
+                      )}
+                      {party && (
+                        <label className="flex min-w-0 items-center gap-2 text-sm">
+                          <span className="muted shrink-0">Character</span>
+                          <select
+                            aria-label={`${p.name} character`}
+                            className="input min-h-11 w-auto min-w-0 flex-1 py-2"
+                            value={characterOf({ custom_values: custom[pid] ?? {} }) ?? ''}
+                            onChange={(e) => setCharacter(pid, e.target.value)}
+                          >
+                            <option value="">Standard deck</option>
+                            {AP_CHARACTERS.map((c) => {
+                              const owner = takenBy.get(c.id)
+                              const taken = !!owner && owner !== pid
+                              const ownerName = taken ? data.players.find((x) => x.id === owner)?.name : undefined
+                              return (
+                                <option key={c.id} value={c.id} disabled={taken}>
+                                  {c.icon} {c.name}
+                                  {taken ? ` (${ownerName ?? 'taken'})` : ''}
+                                </option>
+                              )
+                            })}
+                          </select>
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  {otherFields.length > 0 && (
                     <CustomFieldInputs
-                      fields={game.custom_fields}
+                      fields={otherFields}
                       values={custom[pid] ?? {}}
                       color={p.color}
                       onChange={(key, v) => setCustom((c) => ({ ...c, [pid]: { ...(c[pid] ?? {}), [key]: v } }))}
@@ -418,6 +562,45 @@ export default function LogGame() {
           {saving ? 'Saving…' : editId ? 'Save changes' : 'Save game'}
         </button>
       </div>
+    </div>
+  )
+}
+
+/** One segmented control per Clank! player: how they ended the game. */
+function OutcomePicker({
+  playerName,
+  color,
+  value,
+  onChange,
+}: {
+  playerName: string
+  color: string
+  value: ClankOutcome | null
+  onChange: (o: ClankOutcome) => void
+}) {
+  return (
+    <div role="group" aria-label={`How ${playerName} ended the game`} className="grid grid-cols-3 gap-1.5">
+      {CLANK_OUTCOMES.map((o) => {
+        const on = value === o.value
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={on}
+            onClick={() => onChange(o.value)}
+            className="flex min-h-11 min-w-0 flex-col items-center justify-center rounded-xl border-2 px-1 py-1.5 text-center leading-tight transition active:scale-95"
+            style={
+              on
+                ? { background: color, borderColor: color, color: contrastText(color) }
+                : { borderColor: 'rgba(148,163,184,.35)' }
+            }
+          >
+            <span className="text-lg leading-none" aria-hidden="true">{o.icon}</span>
+            <span className="mt-0.5 text-sm font-extrabold whitespace-nowrap">{o.label}</span>
+            <span className={`text-[11px] whitespace-nowrap ${on ? 'opacity-90' : 'muted'}`}>{o.sub}</span>
+          </button>
+        )
+      })}
     </div>
   )
 }
@@ -500,13 +683,31 @@ function parseScore(v: string | undefined) {
   return Number.isFinite(n) ? n : null
 }
 
-/** Keep only values for the game's fields; booleans default to false. */
-function cleanCustom(values: CustomValues, fields: CustomField[]): CustomValues {
+/**
+ * Keep only values for the game's fields; booleans default to false.
+ * Clank! outcome games also keep `outcome` (and the booleans it implies), and
+ * games played with Adventuring Party keep the player's character.
+ */
+function cleanCustom(values: CustomValues, game: Pick<Game, 'name' | 'custom_fields'>, expansions: string[] = []): CustomValues {
   const out: CustomValues = {}
-  for (const f of fields) {
+  for (const f of game.custom_fields) {
     const v = values[f.key]
     if (f.type === 'boolean') out[f.key] = v === true
     else if (v !== undefined && v !== null && v !== '') out[f.key] = v
   }
+  if (isClankOutcomeGame(game)) {
+    const outcome = outcomeFromValues(values)
+    if (outcome) Object.assign(out, outcomeToValues(outcome))
+  }
+  if (isClank(game) && expansions.includes(ADVENTURING_PARTY)) {
+    const character = characterOf({ custom_values: values })
+    if (character) out[CHARACTER_KEY] = character
+  }
   return out
+}
+
+function withoutCharacter(values: CustomValues): CustomValues {
+  if (!(CHARACTER_KEY in values)) return values
+  const { [CHARACTER_KEY]: _drop, ...rest } = values
+  return rest
 }

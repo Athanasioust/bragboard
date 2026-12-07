@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseImport, previewImport, sessionsToCsv, toExportPayload } from './exportImport'
 import { appData, day, game, player, session } from './testUtils'
+import { payloadToAppData } from '../state/DataContext'
 
 const g = game('g1', 'high_wins')
 const data = appData([player('a'), player('b')], [g], [session(g, day(0), { a: 10, b: 5 })])
@@ -26,6 +27,30 @@ describe('export / import', () => {
   it('imports files whose players have no emoji at all', () => {
     const parsed = parseImport(JSON.stringify(toExportPayload(data)))
     expect(parsed.players.every((pl) => !('emoji' in pl))).toBe(true)
+  })
+
+  it('round-trips expansions and Adventuring Party characters', () => {
+    const clank = { ...game('clank', 'high_wins'), name: 'Clank!' }
+    const s = session(clank, day(1), { a: 30, b: 20 }, {
+      expansions: ['adventuring_party'],
+      custom: { a: { outcome: 'escaped', escaped: true, knocked_out_in_depths: false, mastery_token: true, ap_character: 'whiskers' } },
+    })
+    const d = appData([player('a'), player('b')], [clank], [s])
+    const parsed = parseImport(JSON.stringify(toExportPayload(d)))
+    expect(parsed.sessions[0].expansions).toEqual(['adventuring_party'])
+    expect(parsed.session_players.find((sp) => sp.player_id === 'a')!.custom_values).toMatchObject({ outcome: 'escaped', ap_character: 'whiskers' })
+    expect(payloadToAppData(parsed).sessions[0].expansions).toEqual(['adventuring_party'])
+    expect(sessionsToCsv(d)).toContain(',adventuring_party')
+  })
+
+  it('imports old exports without expansions as []', () => {
+    const p = toExportPayload(data)
+    const old = { ...p, sessions: p.sessions.map(({ expansions: _e, ...s }) => s) }
+    const parsed = parseImport(JSON.stringify(old))
+    expect(parsed.sessions[0].expansions).toEqual([])
+    const junk = { ...p, sessions: p.sessions.map((s) => ({ ...s, expansions: 'nope' })) }
+    expect(parseImport(JSON.stringify(junk)).sessions[0].expansions).toEqual([])
+    expect(payloadToAppData({ ...parsed, sessions: old.sessions as typeof parsed.sessions }).sessions[0].expansions).toEqual([])
   })
 
   it('rejects files that are not Bragboard exports', () => {

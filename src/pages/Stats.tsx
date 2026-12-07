@@ -15,7 +15,7 @@ import {
 } from '../lib/stats'
 import { START_RATING } from '../lib/elo'
 import { biggestUpset, eloPredictionAccuracy, highestRatingEver } from '../lib/eloStats'
-import { escapeValue, knockoutsByTableSize, riskProfile } from '../lib/clankStats'
+import { characterStats, escapeValue, knockoutsByTableSize, riskProfile, usesAdventuringParty, type CharacterRow } from '../lib/clankStats'
 import { isClank } from '../lib/achievements'
 import { num, pct } from '../lib/format'
 import { formatDate, formatMonth } from '../lib/date'
@@ -309,13 +309,14 @@ function ClankStats({ data, gameId }: { data: AppData; gameId: string }) {
   const value = useMemo(() => escapeValue(data, gameId), [data, gameId])
   const risk = useMemo(() => riskProfile(data, gameId), [data, gameId])
   const sizes = useMemo(() => knockoutsByTableSize(data, gameId), [data, gameId])
+  const characters = useMemo(() => (usesAdventuringParty(data, gameId) ? characterStats(data, gameId) : []), [data, gameId])
   const points = risk.flatMap((r) => {
     const player = players.get(r.playerId)
     return player ? [{ player, x: r.knockoutRate, y: r.winRate }] : []
   })
   const tiles = [
     { label: 'Escaped avg', group: value.escaped },
-    { label: 'Stayed in, alive avg', group: value.stayedAlive },
+    { label: 'Rescued avg', group: value.stayedAlive },
     { label: 'Knocked out', group: value.knockedOut },
   ].filter((t) => t.group.count > 0)
   const maxRate = Math.max(0, ...sizes.map((s) => s.knockoutRate)) || 1
@@ -360,7 +361,45 @@ function ClankStats({ data, gameId }: { data: AppData; gameId: string }) {
           <p className="muted mt-3 text-xs">Share of players knocked out in the depths, by number of players.</p>
         </section>
       )}
+
+      {characters.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Characters</h2>
+          <p className="muted -mt-1 mb-2 text-xs">Adventuring Party</p>
+          <CharacterTable rows={characters} showAvg />
+        </section>
+      )}
     </>
+  )
+}
+
+/** Adventuring Party characters: plays, wins, win rate (and average score). Fits a 360px screen. */
+export function CharacterTable({ rows, showAvg }: { rows: CharacterRow[]; showAvg?: boolean }) {
+  return (
+    <table className="w-full table-fixed text-sm">
+      <thead className="muted text-left text-[11px] uppercase tracking-wide">
+        <tr>
+          <th className="pb-2 font-bold">Character</th>
+          <th className="w-12 pb-2 text-right font-bold">Played</th>
+          <th className="w-10 pb-2 text-right font-bold">Wins</th>
+          <th className="w-12 pb-2 text-right font-bold">Win %</th>
+          {showAvg && <th className="w-11 pb-2 text-right font-bold">Avg</th>}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.characterId} className="border-t border-slate-100 dark:border-white/5">
+            <td className="py-2 pr-1 leading-tight font-semibold break-words">
+              <span aria-hidden="true">{r.icon}</span> {r.name}
+            </td>
+            <td className="py-2 text-right tabular-nums">{r.played}</td>
+            <td className="py-2 text-right tabular-nums">{r.wins}</td>
+            <td className="py-2 text-right tabular-nums">{pct(r.winRate)}</td>
+            {showAvg && <td className="py-2 text-right tabular-nums">{num(r.avgScore)}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 

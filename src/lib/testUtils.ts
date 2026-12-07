@@ -1,5 +1,5 @@
 import { computeResults } from './scoring'
-import type { AppData, Game, Player, ScoringType, Session } from './types'
+import type { AppData, CustomValues, Game, Player, ScoringType, Session } from './types'
 
 export function player(id: string): Player {
   return { id, name: id.toUpperCase(), color: '#888888', archived: false, created_at: '2025-01-01' }
@@ -19,7 +19,7 @@ export function session(
   g: Game,
   date: string,
   scores: Record<string, number | null>,
-  opts: { winners?: string[]; coopWon?: boolean; custom?: Record<string, Record<string, boolean | number>> } = {},
+  opts: { winners?: string[]; coopWon?: boolean; custom?: Record<string, CustomValues>; expansions?: string[] } = {},
 ): Session {
   counter++
   const id = `s${counter}`
@@ -31,6 +31,7 @@ export function session(
     played_at: date,
     notes: null,
     coop_won: g.scoring_type === 'coop' ? (opts.coopWon ?? false) : null,
+    expansions: opts.expansions ?? [],
     created_at: `${date}T00:00:00.${String(counter).padStart(6, '0')}Z`,
     players: results.map((r) => ({
       session_id: id,
