@@ -327,7 +327,8 @@ describe('Log a game', () => {
         {logRoutes}
       </>,
     )
-    await screen.findByRole('button', { name: /Save changes/ })
+    // The button shows before the form has loaded the session: wait for the players themselves.
+    for (const name of ['Alex', 'Sam', 'Jordan']) await screen.findByLabelText(`${name} score`, {}, { timeout: 5000 })
     expect(outcomeButton('Alex', /Escaped/).getAttribute('aria-pressed')).toBe('true')
     expect(outcomeButton('Sam', /Depths/).getAttribute('aria-pressed')).toBe('true')
     expect(outcomeButton('Jordan', /Rescued/).getAttribute('aria-pressed')).toBe('true')
