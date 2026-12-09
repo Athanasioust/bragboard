@@ -341,4 +341,183 @@ describe('Log a game', () => {
     expect(alex.custom_values).toMatchObject({ outcome: 'escaped', escaped: true, mastery_token: true })
     expect(saved.players.find((p) => p.player_id === 'p2')!.custom_values.outcome).toBe('depths')
   })
+
+  /** Pick a game and exactly the given players. `field` names a per-player control that shows for selected players. */
+  async function startGame(gameName: RegExp, names: string[], field: (name: string) => string) {
+    await userEvent.click(await screen.findByRole('button', { name: gameName }))
+    for (const name of ['Alex', 'Sam', 'Jordan', 'Riley', 'Casey']) {
+      if (screen.queryByLabelText(field(name))) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
+    }
+    for (const name of names) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
+  }
+
+  const soulsField = (name: string) => `${name} souls`
+  const fsCard = (name: string) => screen.getByRole('group', { name: soulsField(name) }).closest('.card') as HTMLElement
+  async function addSouls(name: string, n: number) {
+    for (let i = 0; i < n; i++) await userEvent.click(screen.getByRole('button', { name: `${name} one soul more` }))
+  }
+
+  it('logs Four Souls characters and souls, and pre-selects the winner', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Four Souls$/, ['Alex', 'Sam', 'Jordan'], soulsField)
+    expect(screen.getByText(/Nobody has 4 souls yet/)).toBeTruthy()
+
+    // Character picker: "lost" finds "The Lost" by a later word.
+    const alexChar = screen.getByRole('combobox', { name: 'Alex character' })
+    await userEvent.type(alexChar, 'lost')
+    const list = screen.getByRole('listbox', { name: 'Alex character suggestions' })
+    expect(within(list).getAllByRole('option').map((o) => o.textContent)).toEqual(['The LostGold Box'])
+    await userEvent.click(within(list).getByRole('option', { name: /The Lost/ }))
+    expect((alexChar as HTMLInputElement).value).toBe('The Lost')
+    expect(screen.queryByRole('listbox')).toBeNull()
+
+    // Keyboard: "esau", arrow down, Enter.
+    const jordanChar = screen.getByRole('combobox', { name: 'Jordan character' })
+    await userEvent.type(jordanChar, 'esau{ArrowDown}{Enter}')
+    expect((jordanChar as HTMLInputElement).value).toBe('Jacob & Esau')
+
+    // Free text that isn't a preset is allowed, and trimmed when saved.
+    await userEvent.type(screen.getByRole('combobox', { name: 'Sam character' }), '  My Homebrew  {Escape}')
+
+    // Souls: Sam 2, Alex 3: nobody can win yet.
+    await addSouls('Sam', 2)
+    await addSouls('Alex', 3)
+    expect(screen.getByText(/Nobody has 4 souls yet/)).toBeTruthy()
+    expect(within(fsCard('Alex')).getByRole('button', { name: /Won\?/ })).toBeTruthy()
+
+    // The 4th soul makes Alex the winner automatically.
+    await addSouls('Alex', 1)
+    expect(screen.queryByText(/Nobody has 4 souls yet/)).toBeNull()
+    expect(within(fsCard('Alex')).getByRole('button', { name: /^Won$/ })).toBeTruthy()
+    expect(within(fsCard('Sam')).getByRole('button', { name: /Won\?/ })).toBeTruthy()
+
+    // A tie at the top undoes the automatic pick...
+    await addSouls('Sam', 2)
+    expect(within(fsCard('Alex')).getByRole('button', { name: /Won\?/ })).toBeTruthy()
+    expect(within(fsCard('Sam')).getByRole('button', { name: /Won\?/ })).toBeTruthy()
+    // ...and breaking it picks the leader again. Souls stop at 0.
+    await userEvent.click(screen.getByRole('button', { name: 'Sam one soul less' }))
+    expect(within(fsCard('Alex')).getByRole('button', { name: /^Won$/ })).toBeTruthy()
+    expect((screen.getByRole('button', { name: 'Jordan one soul less' }) as HTMLButtonElement).disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
+    expect(entry('p1').custom_values).toEqual({ character: 'The Lost', souls: 4 })
+    expect(entry('p1').is_winner).toBe(true)
+    expect(entry('p2').custom_values).toEqual({ character: 'My Homebrew', souls: 3 })
+    expect(entry('p2').is_winner).toBe(false)
+    // Jordan's souls were never touched: only the character is stored.
+    expect(entry('p3').custom_values).toEqual({ character: 'Jacob & Esau' })
+    expect(saved.players.filter((p) => p.is_winner)).toHaveLength(1)
+    for (const p of saved.players) expect(p.score).toBeNull()
+  })
+
+  it('editing a Four Souls session restores characters and souls', async () => {
+    function Seed() {
+      const { saveSession } = useData()
+      const navigate = useNavigate()
+      useEffect(() => {
+        void Promise.resolve(
+          saveSession({ game_id: 'g4', played_at: '2025-06-01', notes: null, coop_won: null }, [
+            { player_id: 'p1', score: null, is_winner: false, rank: 2, custom_values: { character: 'Isaac', souls: 3 } },
+            { player_id: 'p2', score: null, is_winner: true, rank: 1, custom_values: { character: 'Blue Baby', souls: 4 } },
+            // An old entry: nothing stored.
+            { player_id: 'p3', score: null, is_winner: false, rank: 2, custom_values: {} },
+          ]),
+        ).then((id) => navigate(`/log/${id}`))
+      }, [])
+      return null
+    }
+    renderAt(
+      '/seed',
+      <>
+        <Route path="/seed" element={<Seed />} />
+        {logRoutes}
+      </>,
+    )
+    for (const name of ['Alex', 'Sam', 'Jordan']) await screen.findByRole('group', { name: soulsField(name) }, { timeout: 5000 })
+    expect((screen.getByRole('combobox', { name: 'Alex character' }) as HTMLInputElement).value).toBe('Isaac')
+    expect((screen.getByRole('combobox', { name: 'Sam character' }) as HTMLInputElement).value).toBe('Blue Baby')
+    expect((screen.getByRole('combobox', { name: 'Jordan character' }) as HTMLInputElement).value).toBe('')
+    expect(screen.getByLabelText('Alex souls count').textContent).toBe('3')
+    expect(screen.getByLabelText('Sam souls count').textContent).toBe('4')
+    expect(screen.getByLabelText('Jordan souls count').textContent).toBe('0')
+    expect(within(fsCard('Sam')).getByRole('button', { name: /^Won$/ })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }))
+    const saved = await readDump()
+    expect(saved.players.find((p) => p.player_id === 'p1')!.custom_values).toEqual({ character: 'Isaac', souls: 3 })
+    expect(saved.players.find((p) => p.player_id === 'p2')!.custom_values).toEqual({ character: 'Blue Baby', souls: 4 })
+    expect(saved.players.find((p) => p.player_id === 'p3')!.custom_values).toEqual({})
+    expect(saved.players.find((p) => p.player_id === 'p2')!.is_winner).toBe(true)
+  })
+
+  const scoreField = (name: string) => `${name} score`
+  const catanCard = (name: string) => screen.getByLabelText(scoreField(name)).closest('.card') as HTMLElement
+
+  it('logs a base Catan game: VP scores and one winner', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Catan$/, ['Alex', 'Sam', 'Jordan'], scoreField)
+    expect(screen.getByText('First to 10 VP wins')).toBeTruthy()
+    expect(screen.getByRole('button', { name: /Cities & Knights/ }).getAttribute('aria-pressed')).toBe('false')
+
+    await userEvent.type(screen.getByLabelText('Alex score'), '7')
+    await userEvent.type(screen.getByLabelText('Sam score'), '10')
+    // Only whole numbers can be typed.
+    await userEvent.type(screen.getByLabelText('Jordan score'), '8.5')
+    expect((screen.getByLabelText('Jordan score') as HTMLInputElement).value).toBe('85')
+    await userEvent.clear(screen.getByLabelText('Jordan score'))
+    await userEvent.type(screen.getByLabelText('Jordan score'), '8')
+    expect(screen.queryByText(/Nobody reached/)).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    expect(saved.expansions).toEqual([])
+    const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
+    expect([entry('p1').score, entry('p2').score, entry('p3').score]).toEqual([7, 10, 8])
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id)).toEqual(['p2'])
+    expect([entry('p2').rank, entry('p3').rank, entry('p1').rank]).toEqual([1, 2, 3])
+  })
+
+  it('logs a Cities & Knights game: 13 VP target, a tie needs a single winner', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Catan$/, ['Alex', 'Sam', 'Jordan'], scoreField)
+    await userEvent.click(screen.getByRole('button', { name: /Cities & Knights/ }))
+    expect(screen.getByText('First to 13 VP wins')).toBeTruthy()
+
+    await userEvent.type(screen.getByLabelText('Alex score'), '12')
+    await userEvent.type(screen.getByLabelText('Sam score'), '12')
+    await userEvent.type(screen.getByLabelText('Jordan score'), '5')
+    expect(screen.getByText('Nobody reached 13 VP')).toBeTruthy()
+    expect(screen.getByText(/Tied for first/)).toBeTruthy()
+
+    // A tie for first can't be saved as is.
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await screen.findByText(/Only one player can win in Catan/, { selector: 'div' })).toBeTruthy()
+    expect(screen.queryByTestId('dump')).toBeNull()
+
+    // Settle it with "Adjust results": both start as winners, keep only Alex.
+    await userEvent.click(screen.getByRole('button', { name: /Adjust results/ }))
+    await userEvent.click(within(catanCard('Sam')).getByRole('button', { name: /Winner/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+
+    const saved = await readDump()
+    expect(saved.expansions).toEqual(['cities_knights'])
+    const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
+    expect([entry('p1').score, entry('p2').score, entry('p3').score]).toEqual([12, 12, 5])
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id)).toEqual(['p1'])
+    expect(entry('p1').rank).toBe(1)
+    expect(entry('p2').rank).toBe(2)
+  })
+
+  it('switching away from Catan clears Cities & Knights', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Catan$/, ['Alex'], scoreField)
+    await userEvent.click(screen.getByRole('button', { name: /Cities & Knights/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Ticket to Ride$/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Catan$/ }))
+    expect(screen.getByRole('button', { name: /Cities & Knights/ }).getAttribute('aria-pressed')).toBe('false')
+    expect(screen.getByText('First to 10 VP wins')).toBeTruthy()
+  })
 })

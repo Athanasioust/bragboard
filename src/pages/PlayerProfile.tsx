@@ -19,8 +19,10 @@ import { withAlpha } from '../lib/colors'
 import { Avatar, EmptyState, Stat } from '../components/ui'
 import { PlayerLineChart } from '../components/charts'
 import { SessionCard } from '../components/SessionCard'
-import { CharacterTable, CustomFieldStats } from './Stats'
+import { CustomFieldStats } from './Stats'
+import { CharacterSection } from '../components/CharacterTable'
 import { playerCharacterStats } from '../lib/clankStats'
+import { playerAverageSouls, playerFourSoulsCharacterStats } from '../lib/games/fourSouls'
 
 export default function PlayerProfile() {
   const { id = '' } = useParams()
@@ -40,6 +42,8 @@ export default function PlayerProfile() {
   const ratingRows = useMemo(() => (player ? ratingOverTime(data, [id], ratingGame || undefined) : []), [data, id, ratingGame, player])
   const peak = useMemo(() => peakRatings(data, ratingGame || undefined).get(id), [data, id, ratingGame])
   const characters = useMemo(() => playerCharacterStats(data, id), [data, id])
+  const fsCharacters = useMemo(() => playerFourSoulsCharacterStats(data, id), [data, id])
+  const avgSouls = useMemo(() => playerAverageSouls(data, id), [data, id])
 
   const perGame = useMemo(() => {
     const out = new Map<string, { played: number; wins: number; best: number | null }>()
@@ -108,6 +112,12 @@ export default function PlayerProfile() {
         <Stat label="Wins" value={row?.wins ?? 0} sub={`${pct(row?.winRate ?? 0)} win rate`} />
         <Stat label="Best streak" value={streaks.longestWin} sub={`worst: ${streaks.longestLoss} losses`} />
       </div>
+
+      {avgSouls && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <Stat label="Avg souls" value={num(avgSouls.avg)} sub={`Four Souls · ${avgSouls.games} ${avgSouls.games === 1 ? 'game' : 'games'}`} />
+        </div>
+      )}
 
       {(nemesis || victim) && (
         <div className="grid grid-cols-2 gap-2">
@@ -199,13 +209,9 @@ export default function PlayerProfile() {
 
       {fieldStats.length > 0 && <CustomFieldStats stats={fieldStats} single />}
 
-      {characters.length > 0 && (
-        <section className="card">
-          <h2 className="section-title">Characters</h2>
-          <p className="muted -mt-1 mb-2 text-xs">Clank! Adventuring Party</p>
-          <CharacterTable rows={characters} />
-        </section>
-      )}
+      {characters.length > 0 && <CharacterSection subtitle="Clank! Adventuring Party" rows={characters} />}
+
+      {fsCharacters.length > 0 && <CharacterSection subtitle="Four Souls" rows={fsCharacters} />}
 
       {timeline.length > 0 && (
         <section>

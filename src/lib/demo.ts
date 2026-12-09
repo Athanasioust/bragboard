@@ -2,6 +2,9 @@ import { computeResults } from './scoring'
 import { toISODate } from './date'
 import type { AppData, CustomValues, Game, Player, Session } from './types'
 import { ADVENTURING_PARTY, AP_CHARACTERS, CHARACTER_KEY, isClankOutcomeGame, outcomeFromValues, outcomeToValues, type ClankOutcome } from './clank'
+import { FOUR_SOULS_CHARACTERS, FS_CHARACTER_KEY, SOULS_KEY, SOULS_TO_WIN, isFourSouls } from './games/fourSouls'
+import { CITIES_KNIGHTS, catanTarget } from './games/catan'
+import { sortSessions } from './stats'
 
 /**
  * Deterministic sample data, shown when Supabase isn't configured yet so the
@@ -12,6 +15,13 @@ export function demoData(): AppData {
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296
     return seed / 4294967296
+  }
+  // A second generator for the Four Souls and Catan extras, so the main sequence (and the
+  // sessions it produces) stays the same as before they were added.
+  let seed2 = 7
+  const rand2 = () => {
+    seed2 = (seed2 * 1664525 + 1013904223) % 4294967296
+    return seed2 / 4294967296
   }
   const pick = <T,>(arr: T[]) => arr[Math.floor(rand() * arr.length)]
   const shuffle = <T,>(arr: T[]) => {
@@ -81,6 +91,14 @@ export function demoData(): AppData {
     const winners = game.scoring_type === 'win_loss' ? [who.reduce((a, b) => (skill[a.id] * rand() > skill[b.id] * rand() ? a : b)).id] : undefined
     const coopWon = game.scoring_type === 'coop' ? rand() > 0.45 : null
     const results = computeResults(game.scoring_type, scores, { winners, coopWon })
+    if (isFourSouls(game)) {
+      // The winner has 4 souls, everyone else 0 to 3; most players pick a character.
+      const fsCharacters = [...FOUR_SOULS_CHARACTERS].sort(() => rand2() - 0.5)
+      results.forEach((r, idx) => {
+        customs[idx][SOULS_KEY] = r.is_winner ? SOULS_TO_WIN : Math.floor(rand2() * SOULS_TO_WIN)
+        if (rand2() > 0.1) customs[idx][FS_CHARACTER_KEY] = fsCharacters[idx % 12].name
+      })
+    }
     sessions.push({
       id,
       game_id: game.id,
@@ -101,5 +119,43 @@ export function demoData(): AppData {
       }),
     })
   }
-  return { players, games, sessions }
+
+  // Catan: one session about every four weeks, some with Cities & Knights.
+  const catan: Game = { id: 'g6', name: 'Catan', scoring_type: 'high_wins', image_url: null, custom_fields: [], created_at: created }
+  const catanStart = new Date()
+  catanStart.setMonth(catanStart.getMonth() - 10)
+  for (let i = 0; i < 10; i++) {
+    const d = new Date(catanStart)
+    d.setDate(d.getDate() + i * 28 + Math.floor(rand2() * 5))
+    if (d > new Date()) break
+    const id = `c${i + 1}`
+    const who = [...players].sort(() => rand2() - 0.5).slice(0, 3 + Math.floor(rand2() * 2))
+    const expansions = rand2() > 0.6 ? [CITIES_KNIGHTS] : []
+    const target = catanTarget(expansions)
+    // Exactly one player reaches the target; the others stay below it.
+    const winner = who.reduce((a, b) => (skill[a.id] * rand2() > skill[b.id] * rand2() ? a : b))
+    const scores = who.map((p) => ({
+      player_id: p.id,
+      score: p.id === winner.id ? target + (rand2() > 0.8 ? 1 : 0) : Math.max(2, target - 1 - Math.floor(rand2() * 6)),
+    }))
+    const results = computeResults('high_wins', scores)
+    sessions.push({
+      id,
+      game_id: catan.id,
+      played_at: toISODate(d),
+      notes: null,
+      coop_won: null,
+      expansions,
+      created_at: d.toISOString(),
+      players: results.map((r, idx) => ({
+        session_id: id,
+        player_id: r.player_id,
+        score: scores[idx].score,
+        is_winner: r.is_winner,
+        rank: r.rank,
+        custom_values: {},
+      })),
+    })
+  }
+  return { players, games: [...games, catan], sessions: sortSessions(sessions) }
 }

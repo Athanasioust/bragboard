@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Crown, Pencil, Trash2 } from 'lucide-react'
+import { ArrowLeft, Crown, Ghost, Pencil, Trash2 } from 'lucide-react'
 import { useData, useLookups } from '../state/DataContext'
 import { formatDate } from '../lib/date'
 import { num, ordinal } from '../lib/format'
@@ -20,6 +20,8 @@ import {
   outcomeInfo,
   sessionCharacter,
 } from '../lib/clank'
+import { SOULS_TO_WIN, fourSoulsCharacterOf, isFourSouls, soulsOf } from '../lib/games/fourSouls'
+import { CITIES_KNIGHTS, catanExpansionName, catanTarget, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
 import { Avatar, ConfirmDialog, EmptyState, ErrorText, errorMessage } from '../components/ui'
 
 export default function SessionDetail() {
@@ -39,6 +41,9 @@ export default function SessionDetail() {
   const margin = game ? winningMargin(session, game) : null
   const outcomeGame = isClankOutcomeGame(game)
   const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
+  const fourSouls = isFourSouls(game)
+  const catan = isCatan(game)
+  const citiesKnights = catan && isCitiesKnightsSession(session)
   // Outcome games show one outcome label instead of three separate yes/no values.
   const fields = (game?.custom_fields ?? []).filter(
     (f) => !(outcomeGame && (OUTCOME_FIELD_KEYS as readonly string[]).includes(f.key)) && f.key !== OUTCOME_KEY,
@@ -73,6 +78,18 @@ export default function SessionDetail() {
               🧭 {findExpansion(ADVENTURING_PARTY)?.name}
             </span>
           )}
+          {catan && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {citiesKnights && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-bold text-brand-600 dark:text-brand-400">
+                  🏰 {catanExpansionName(CITIES_KNIGHTS)}
+                </span>
+              )}
+              <span className="inline-flex items-center rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold dark:bg-white/10">
+                Target {catanTarget(session.expansions)} VP
+              </span>
+            </div>
+          )}
         </div>
         {isAdmin && (
           <div className="flex gap-1">
@@ -101,6 +118,8 @@ export default function SessionDetail() {
           const p = players.get(sp.player_id)
           const outcome = outcomeGame ? outcomeFromValues(sp.custom_values) : null
           const character = party ? findCharacter(sessionCharacter(session, sp)) : undefined
+          const fsCharacter = fourSouls ? fourSoulsCharacterOf(sp.custom_values) : null
+          const souls = fourSouls ? soulsOf(sp.custom_values) : null
           const chips = fields.filter((f) => {
             const v = sp.custom_values?.[f.key]
             return !(v === undefined || v === null || v === '' || v === false)
@@ -126,8 +145,22 @@ export default function SessionDetail() {
                       {character.icon} {character.name}
                     </div>
                   )}
+                  {fsCharacter && (
+                    <div className="muted truncate text-xs font-semibold" title={fsCharacter}>
+                      {fsCharacter}
+                    </div>
+                  )}
                 </Link>
                 {scoreBased && <div className="text-2xl font-black tabular-nums">{num(sp.score)}</div>}
+                {souls !== null && (
+                  <div
+                    className={`flex shrink-0 items-center gap-1 text-sm font-extrabold tabular-nums ${souls >= SOULS_TO_WIN ? 'text-amber-500' : ''}`}
+                    aria-label={`${souls} of ${SOULS_TO_WIN} souls`}
+                  >
+                    <Ghost size={16} aria-hidden="true" />
+                    {souls}/{SOULS_TO_WIN} souls
+                  </div>
+                )}
               </div>
               {(outcome || chips.length > 0) && (
                 <div className="flex flex-wrap gap-1.5 pl-11">

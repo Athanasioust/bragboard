@@ -2,6 +2,7 @@ import type { AppData, Game, Player, Session, SessionPlayer } from './types'
 import { sessionDeltas, START_RATING, topRated, type Ratings } from './elo'
 import { finishedAbove, indexBy, isCompetitive, winningMargin } from './stats'
 import { ADVENTURING_PARTY, hasExpansion, isClank, sessionCharacter } from './clank'
+import { characterKey, fourSoulsCharacterOf, isFourSouls, soulsOf } from './games/fourSouls'
 
 /**
  * Everything an achievement can look at, from one player's point of view,
@@ -42,6 +43,10 @@ export interface AchievementContext {
   partyGames: number
   /** Adventuring Party character id -> Clank! wins with that character. */
   characterWins: ReadonlyMap<string, number>
+  /** Souls collected so far, across every Four Souls game. */
+  fourSoulsTotal: number
+  /** Different Four Souls characters played so far (names compared case-insensitively). */
+  fourSoulsCharacters: number
 }
 
 export interface AchievementDef {
@@ -269,6 +274,35 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     icon: '🏠',
     check: (c) => isClank(c.game) && c.session.players.length >= 6,
   },
+  {
+    id: 'soul-collector',
+    name: 'Soul Collector',
+    description: 'Collect 25 souls in total across Four Souls games',
+    icon: '👻',
+    check: (c) => c.fourSoulsTotal >= 25,
+  },
+  {
+    id: 'heartbreaker',
+    name: 'Heartbreaker',
+    description: 'Finish a Four Souls game with 3 souls and lose',
+    icon: '💔',
+    check: (c) => isFourSouls(c.game) && !c.won && soulsOf(c.entry.custom_values) === 3,
+  },
+  {
+    id: 'flawless',
+    name: 'Flawless',
+    description: 'Win a Four Souls game where every other player has 0 souls',
+    icon: '✨',
+    check: (c) =>
+      isFourSouls(c.game) && c.won && c.others.length > 0 && c.others.every((o) => soulsOf(o.custom_values) === 0),
+  },
+  {
+    id: 'identity-crisis',
+    name: 'Identity Crisis',
+    description: 'Play 10 different Four Souls characters',
+    icon: '🎭',
+    check: (c) => c.fourSoulsCharacters >= 10,
+  },
 ]
 
 interface PlayerState {
@@ -286,6 +320,8 @@ interface PlayerState {
   clankKnockoutStreak: number
   partyGames: number
   characterWins: Map<string, number>
+  fourSoulsTotal: number
+  fourSoulsCharacters: Set<string>
 }
 
 /** Replay history and return every earned achievement, in the order earned. */
@@ -315,6 +351,8 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
           clankKnockoutStreak: 0,
           partyGames: 0,
           characterWins: new Map(),
+          fourSoulsTotal: 0,
+          fourSoulsCharacters: new Set(),
         }),
       )
     return s
@@ -365,6 +403,12 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
         }
       }
 
+      if (isFourSouls(game)) {
+        st.fourSoulsTotal += soulsOf(entry.custom_values) ?? 0
+        const character = fourSoulsCharacterOf(entry.custom_values)
+        if (character) st.fourSoulsCharacters.add(characterKey(character))
+      }
+
       const ctx: AchievementContext = {
         player,
         session,
@@ -394,6 +438,8 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
         clankKnockoutStreak: st.clankKnockoutStreak,
         partyGames: st.partyGames,
         characterWins: st.characterWins,
+        fourSoulsTotal: st.fourSoulsTotal,
+        fourSoulsCharacters: st.fourSoulsCharacters.size,
       }
 
       for (const def of defs) {

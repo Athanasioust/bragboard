@@ -6,6 +6,7 @@ import { relativeDay } from '../lib/date'
 import { num } from '../lib/format'
 import { Avatar } from './ui'
 import { ADVENTURING_PARTY, findExpansion, hasExpansion, isClank } from '../lib/clank'
+import { CITIES_KNIGHTS, catanExpansionName, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
 
 export function SessionCard({ session }: { session: Session }) {
   const { players, games } = useLookups()
@@ -15,6 +16,7 @@ export function SessionCard({ session }: { session: Session }) {
   const coop = game?.scoring_type === 'coop'
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
   const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
+  const citiesKnights = isCatan(game) && isCitiesKnightsSession(session)
 
   return (
     <Link to={`/session/${session.id}`} className="card block transition hover:border-brand-500/50 active:scale-[0.99]">
@@ -27,6 +29,11 @@ export function SessionCard({ session }: { session: Session }) {
             {party && (
               <span className="truncate rounded-full bg-brand-500/15 px-1.5 py-px text-[10px] font-bold text-brand-600 dark:text-brand-400">
                 {findExpansion(ADVENTURING_PARTY)?.name}
+              </span>
+            )}
+            {citiesKnights && (
+              <span className="truncate rounded-full bg-brand-500/15 px-1.5 py-px text-[10px] font-bold text-brand-600 dark:text-brand-400">
+                {catanExpansionName(CITIES_KNIGHTS)}
               </span>
             )}
           </div>

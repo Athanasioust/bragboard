@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
-import { Crown, Flame, Mountain, Snowflake, Sparkles, Target, TrendingUp, Trophy, Zap } from 'lucide-react'
+import { Crown, Flame, Ghost, Mountain, Snowflake, Sparkles, Target, TrendingUp, Trophy, Zap } from 'lucide-react'
 import { useData, useLookups } from '../state/DataContext'
 import {
   activityByMonth,
@@ -15,7 +15,10 @@ import {
 } from '../lib/stats'
 import { START_RATING } from '../lib/elo'
 import { biggestUpset, eloPredictionAccuracy, highestRatingEver } from '../lib/eloStats'
-import { characterStats, escapeValue, knockoutsByTableSize, riskProfile, usesAdventuringParty, type CharacterRow } from '../lib/clankStats'
+import { characterStats, escapeValue, knockoutsByTableSize, riskProfile, usesAdventuringParty } from '../lib/clankStats'
+import { SOULS_TO_WIN, closestCall, fourSoulsCharacterStats, isFourSouls } from '../lib/games/fourSouls'
+import { averageWinningScore, catanVariantWinRates, hasBothVariants, isCatan, isCitiesKnightsSession, type VariantRecord } from '../lib/games/catan'
+import { CharacterSection, CharacterTable } from '../components/CharacterTable'
 import { isClank } from '../lib/achievements'
 import { num, pct } from '../lib/format'
 import { formatDate, formatMonth } from '../lib/date'
@@ -298,6 +301,8 @@ function GameTab({ data, gameId }: { data: AppData; gameId: string }) {
       )}
 
       {isClank(stats.game) && <ClankStats data={data} gameId={gameId} />}
+      {isFourSouls(stats.game) && <FourSoulsStats data={data} gameId={gameId} />}
+      {isCatan(stats.game) && <CatanStats data={data} gameId={gameId} />}
 
       {fieldStats.length > 0 && <CustomFieldStats stats={fieldStats} />}
     </div>
@@ -362,46 +367,105 @@ function ClankStats({ data, gameId }: { data: AppData; gameId: string }) {
         </section>
       )}
 
-      {characters.length > 0 && (
+      {characters.length > 0 && <CharacterSection subtitle="Adventuring Party" rows={characters} showAvg />}
+    </>
+  )
+}
+
+function FourSoulsStats({ data, gameId }: { data: AppData; gameId: string }) {
+  const characters = useMemo(() => fourSoulsCharacterStats(data, gameId), [data, gameId])
+  const close = useMemo(() => closestCall(data, gameId), [data, gameId])
+  const away = close ? SOULS_TO_WIN - close.souls : 0
+  return (
+    <>
+      {close && (
+        <Link to={`/session/${close.session.id}`} className="card flex items-center gap-3 transition hover:border-brand-500/50">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 dark:bg-white/5">
+            <Ghost className="text-violet-400" />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="muted text-xs font-bold uppercase tracking-wide">Closest call</div>
+            <div className="flex min-w-0 items-baseline gap-2">
+              <span className="shrink-0 text-xl font-black tabular-nums">
+                {close.souls}/{SOULS_TO_WIN} souls
+              </span>
+              <PlayerName id={close.playerId} />
+            </div>
+            <div className="muted truncate text-xs">
+              {away <= 1 ? 'One soul away from winning' : `${away} souls away from winning`} · {formatDate(close.session.played_at)}
+            </div>
+          </div>
+        </Link>
+      )}
+      {characters.length > 0 && <CharacterSection subtitle="Four Souls" rows={characters} />}
+    </>
+  )
+}
+
+function CatanStats({ data, gameId }: { data: AppData; gameId: string }) {
+  const { players } = useLookups()
+  const both = useMemo(() => hasBothVariants(data, gameId), [data, gameId])
+  const all = useMemo(() => averageWinningScore(data, gameId), [data, gameId])
+  const base = useMemo(() => (both ? averageWinningScore(data, gameId, (s) => !isCitiesKnightsSession(s)) : null), [data, gameId, both])
+  const ck = useMemo(() => (both ? averageWinningScore(data, gameId, isCitiesKnightsSession) : null), [data, gameId, both])
+  const rows = useMemo(() => (both ? catanVariantWinRates(data, gameId) : []), [data, gameId, both])
+  const cell = (v: VariantRecord) =>
+    v.played ? (
+      <>
+        {pct(v.wins / v.played)} <span className="muted text-[11px]">{v.wins}/{v.played}</span>
+      </>
+    ) : (
+      <span className="muted">–</span>
+    )
+  const sub = (x: { games: number }) => `${x.games} ${x.games === 1 ? 'win' : 'wins'}`
+
+  return (
+    <>
+      {all && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <Stat label="Avg winning score" value={num(all.avg)} sub={sub(all)} />
+          {base && <Stat label="Base game" value={num(base.avg)} sub={`avg winning score · ${sub(base)}`} />}
+          {ck && <Stat label="Cities & Knights" value={num(ck.avg)} sub={`avg winning score · ${sub(ck)}`} />}
+        </div>
+      )}
+      {rows.length > 0 && (
         <section className="card">
-          <h2 className="section-title">Characters</h2>
-          <p className="muted -mt-1 mb-2 text-xs">Adventuring Party</p>
-          <CharacterTable rows={characters} showAvg />
+          <h2 className="section-title">Base vs Cities &amp; Knights</h2>
+          <table className="w-full table-fixed text-sm">
+            <thead className="muted text-left text-[11px] uppercase tracking-wide">
+              <tr>
+                <th className="pb-2 font-bold">Player</th>
+                <th className="w-24 pb-2 text-right font-bold">Base</th>
+                <th className="w-24 pb-2 text-right font-bold">C&amp;K</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => {
+                const p = players.get(r.playerId)
+                return (
+                  <tr key={r.playerId} className="border-t border-slate-100 dark:border-white/5">
+                    <td className="py-2 pr-1">
+                      <Link to={`/players/${r.playerId}`} className="flex min-w-0 items-center gap-2">
+                        <Avatar player={p} size={24} />
+                        <span className="min-w-0 truncate font-semibold" title={p?.name}>{p?.name}</span>
+                      </Link>
+                    </td>
+                    <td className="py-2 text-right tabular-nums">{cell(r.base)}</td>
+                    <td className="py-2 text-right tabular-nums">{cell(r.citiesKnights)}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          <p className="muted mt-3 text-xs">Win rate (wins / games) in each version.</p>
         </section>
       )}
     </>
   )
 }
 
-/** Adventuring Party characters: plays, wins, win rate (and average score). Fits a 360px screen. */
-export function CharacterTable({ rows, showAvg }: { rows: CharacterRow[]; showAvg?: boolean }) {
-  return (
-    <table className="w-full table-fixed text-sm">
-      <thead className="muted text-left text-[11px] uppercase tracking-wide">
-        <tr>
-          <th className="pb-2 font-bold">Character</th>
-          <th className="w-12 pb-2 text-right font-bold">Played</th>
-          <th className="w-10 pb-2 text-right font-bold">Wins</th>
-          <th className="w-12 pb-2 text-right font-bold">Win %</th>
-          {showAvg && <th className="w-11 pb-2 text-right font-bold">Avg</th>}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((r) => (
-          <tr key={r.characterId} className="border-t border-slate-100 dark:border-white/5">
-            <td className="py-2 pr-1 leading-tight font-semibold break-words">
-              <span aria-hidden="true">{r.icon}</span> {r.name}
-            </td>
-            <td className="py-2 text-right tabular-nums">{r.played}</td>
-            <td className="py-2 text-right tabular-nums">{r.wins}</td>
-            <td className="py-2 text-right tabular-nums">{pct(r.winRate)}</td>
-            {showAvg && <td className="py-2 text-right tabular-nums">{num(r.avgScore)}</td>}
-          </tr>
-        ))}
-      </tbody>
-    </table>
-  )
-}
+// The character table is shared by every game with characters; re-exported for older imports.
+export { CharacterTable }
 
 export function CustomFieldStats({ stats, single }: { stats: ReturnType<typeof customFieldStats>; single?: boolean }) {
   const { players } = useLookups()

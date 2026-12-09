@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { Check, Crown, Lock, Plus, SlidersHorizontal, Trophy, X } from 'lucide-react'
+import { AlertTriangle, Check, Crown, Ghost, Lock, Minus, Plus, SlidersHorizontal, Trophy, X } from 'lucide-react'
 import { useData } from '../state/DataContext'
-import { computeResults, isKnockedOut, type ComputedResult } from '../lib/scoring'
+import { computeResults, isKnockedOut, ranksFromWinners, type ComputedResult } from '../lib/scoring'
 import { todayISO } from '../lib/date'
 import { ordinal } from '../lib/format'
 import { withAlpha, contrastText } from '../lib/colors'
@@ -22,7 +22,32 @@ import {
   outcomeToValues,
   type ClankOutcome,
 } from '../lib/clank'
+import {
+  FOUR_SOULS_CHARACTERS,
+  FS_CHARACTER_KEY,
+  MAX_SOULS,
+  SOULS_KEY,
+  SOULS_TO_WIN,
+  autoFourSoulsWinner,
+  clampSouls,
+  fourSoulsValues,
+  isFourSouls,
+  someoneHasFourSouls,
+  soulsOf,
+} from '../lib/games/fourSouls'
+import {
+  CATAN_EXPANSIONS,
+  CITIES_KNIGHTS,
+  MAX_CATAN_VP,
+  catanResultProblem,
+  catanTarget,
+  catanTopTie,
+  isCatan,
+  isValidCatanScore,
+  nobodyReachedTarget,
+} from '../lib/games/catan'
 import { Avatar, EmptyState, ErrorText, PageHeader, errorMessage } from '../components/ui'
+import { CharacterPicker } from '../components/CharacterPicker'
 import { celebrate } from '../components/confetti'
 
 export default function LogGame() {
@@ -79,7 +104,7 @@ export default function LogGame() {
           }),
         ),
       )
-      setExpansions(g && isClank(g) && Array.isArray(editing.expansions) ? editing.expansions : [])
+      setExpansions(g && (isClank(g) || isCatan(g)) && Array.isArray(editing.expansions) ? editing.expansions : [])
       setNotes(editing.notes ?? '')
       if (g) {
         const auto = computeResults(
@@ -130,6 +155,35 @@ export default function LogGame() {
   const clank = !!game && isClank(game)
   const outcomeGame = isClankOutcomeGame(game)
   const party = clank && expansions.includes(ADVENTURING_PARTY)
+  const fourSouls = isFourSouls(game)
+  const catan = isCatan(game)
+  const citiesKnights = catan && expansions.includes(CITIES_KNIGHTS)
+  const target = catanTarget(citiesKnights ? [CITIES_KNIGHTS] : [])
+  /** Winner the souls picked automatically, so it can be undone when the souls change again. */
+  const autoPicked = useRef<string | null>(null)
+
+  function toggleCitiesKnights() {
+    setExpansions((e) => (e.includes(CITIES_KNIGHTS) ? e.filter((x) => x !== CITIES_KNIGHTS) : [...e, CITIES_KNIGHTS]))
+  }
+
+  function setFourSoulsCharacter(pid: string, name: string) {
+    setCustom((c) => ({ ...c, [pid]: { ...(c[pid] ?? {}), [FS_CHARACTER_KEY]: name } }))
+  }
+
+  /** Four Souls: set a player's souls and pre-select the winner when exactly one player leads with 4 or more. */
+  function setSouls(pid: string, souls: number) {
+    const next = { ...custom, [pid]: { ...(custom[pid] ?? {}), [SOULS_KEY]: clampSouls(souls) ?? 0 } }
+    setCustom(next)
+    const winner = autoFourSoulsWinner(selected.map((id) => ({ player_id: id, souls: soulsOf(next[id]) })))
+    if (winner) {
+      autoPicked.current = winner
+      setWinners([winner])
+    } else if (autoPicked.current && winners.length === 1 && winners[0] === autoPicked.current) {
+      // The automatic pick no longer holds (tie or under 4 souls): undo it.
+      autoPicked.current = null
+      setWinners([])
+    }
+  }
 
   function toggleParty() {
     if (party) {
@@ -208,8 +262,11 @@ export default function LogGame() {
       const chars = selected.map((pid) => characterOf({ custom_values: custom[pid] ?? {} })).filter(Boolean)
       if (new Set(chars).size !== chars.length) return setError('Each character can only be played by one player.')
     }
-    const saveExpansions = clank ? expansions.filter((e) => findExpansion(e)) : []
-    setError(null)
+    const saveExpansions = clank
+      ? expansions.filter((e) => findExpansion(e))
+      : catan
+        ? expansions.filter((e) => CATAN_EXPANSIONS.some((x) => x.id === e))
+        : []
     // Read typed values from the fields themselves: some mobile keyboards can leave
     // React state behind what the field shows (IME composition, autofill).
     const root = rootRef.current
@@ -219,9 +276,20 @@ export default function LogGame() {
       if (el) liveScores[pid] = el.value
     }
     const liveNotes = root?.querySelector<HTMLTextAreaElement>('#notes')?.value ?? notes
-    const finalResults = override
+    if (catan) {
+      const bad = selected.find((pid) => !isValidCatanScore(scoreFor(pid, liveScores[pid])))
+      if (bad) return setError(`Catan scores are whole numbers from 0 to ${MAX_CATAN_VP} VP (check ${data.players.find((p) => p.id === bad)?.name ?? 'the scores'}).`)
+    }
+    const computed = override
       ? results
       : computeResults(game.scoring_type, selected.map((pid) => ({ player_id: pid, score: scoreFor(pid, liveScores[pid]) })), { winners, coopWon })
+    if (catan) {
+      const problem = catanResultProblem(computed, override)
+      if (problem) return setError(problem)
+    }
+    // Catan has one winner: a player who tied for first but didn't win is ranked below them.
+    const finalResults = catan && override ? ranksFromWinners(computed) : computed
+    setError(null)
     setScores(liveScores)
     setNotes(liveNotes)
     setSaving(true)
@@ -341,6 +409,27 @@ export default function LogGame() {
         </section>
       )}
 
+      {/* Expansions (Catan) */}
+      {catan && (
+        <section className="mb-5">
+          <div className="label">Expansions</div>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              aria-pressed={citiesKnights}
+              onClick={toggleCitiesKnights}
+              className={`chip min-h-11 px-4 text-sm font-bold ${
+                citiesKnights ? 'border-brand-500 bg-brand-500/15 text-brand-600 dark:text-white' : 'border-slate-300 dark:border-white/15'
+              }`}
+            >
+              {citiesKnights ? <Check size={16} /> : <Plus size={16} />}
+              Cities &amp; Knights
+            </button>
+          </div>
+          <p className="mt-1.5 text-sm font-bold">First to {target} VP wins</p>
+        </section>
+      )}
+
       {/* Players */}
       <section className="mb-5">
         <div className="label">Who played?</div>
@@ -400,7 +489,7 @@ export default function LogGame() {
         <section className="mb-5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="label mb-0">
-              {scoreBased ? 'Scores' : game.scoring_type === 'win_loss' ? 'Tap the winner(s)' : 'Players'}
+              {scoreBased ? 'Scores' : game.scoring_type === 'win_loss' ? (fourSouls ? 'Tap the winner' : 'Tap the winner(s)') : 'Players'}
             </span>
             {game.scoring_type !== 'coop' && (
               <button
@@ -413,6 +502,15 @@ export default function LogGame() {
               </button>
             )}
           </div>
+          {fourSouls && !someoneHasFourSouls(selected.map((pid) => soulsOf(custom[pid]))) && (
+            <p className="muted mb-2 flex items-center gap-1.5 text-xs">
+              <Ghost size={14} className="shrink-0" /> Nobody has {SOULS_TO_WIN} souls yet
+            </p>
+          )}
+          {catan && !override && catanTopTie(selected.map((pid) => ({ player_id: pid, score: parsed(pid) }))).length > 0 && (
+            <Warning>Tied for first. Only one player can win in Catan: tap "Adjust results" and mark the winner.</Warning>
+          )}
+          {catan && nobodyReachedTarget(selected.map(parsed), target) && <Warning>Nobody reached {target} VP</Warning>}
           <div className="flex flex-col gap-2">
             {orderedPlayers.map((pid) => {
               const p = data.players.find((x) => x.id === pid)
@@ -440,7 +538,7 @@ export default function LogGame() {
                     {scoreBased && (
                       <input
                         type="text"
-                        inputMode="decimal"
+                        inputMode={catan ? 'numeric' : 'decimal'}
                         enterKeyHint="next"
                         aria-label={`${p.name} score`}
                         data-score-for={pid}
@@ -449,14 +547,23 @@ export default function LogGame() {
                         disabled={knockedOut(pid)}
                         title={knockedOut(pid) ? 'Knocked out in the depths: score is 0' : undefined}
                         value={knockedOut(pid) ? '0' : (scores[pid] ?? '')}
-                        onChange={(e) => setScores((s) => ({ ...s, [pid]: e.target.value.replace(/[^0-9.,-]/g, '') }))}
+                        onChange={(e) =>
+                          setScores((s) => ({
+                            ...s,
+                            [pid]: catan ? e.target.value.replace(/[^0-9]/g, '').slice(0, 2) : e.target.value.replace(/[^0-9.,-]/g, ''),
+                          }))
+                        }
                       />
                     )}
 
                     {game.scoring_type === 'win_loss' && !override && (
                       <button
                         type="button"
-                        onClick={() => setWinners((w) => (w.includes(pid) ? w.filter((x) => x !== pid) : [...w, pid]))}
+                        onClick={() =>
+                          setWinners((w) =>
+                            w.includes(pid) ? w.filter((x) => x !== pid) : fourSouls ? [pid] : [...w, pid],
+                          )
+                        }
                         className="flex h-12 items-center gap-1.5 rounded-xl px-4 font-bold transition active:scale-95"
                         style={
                           isWinner
@@ -533,6 +640,24 @@ export default function LogGame() {
                     </div>
                   )}
 
+                  {fourSouls && (
+                    <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-white/10">
+                      <div className="flex min-w-0 items-center gap-2 text-sm">
+                        <span className="muted w-16 shrink-0">Character</span>
+                        <CharacterPicker
+                          label={`${p.name} character`}
+                          options={FOUR_SOULS_CHARACTERS}
+                          value={typeof custom[pid]?.[FS_CHARACTER_KEY] === 'string' ? (custom[pid][FS_CHARACTER_KEY] as string) : ''}
+                          onChange={(v) => setFourSoulsCharacter(pid, v)}
+                        />
+                      </div>
+                      <div className="flex items-center gap-2 text-sm">
+                        <span className="muted w-16 shrink-0">Souls</span>
+                        <SoulsStepper playerName={p.name} value={soulsOf(custom[pid])} onChange={(n) => setSouls(pid, n)} />
+                      </div>
+                    </div>
+                  )}
+
                   {otherFields.length > 0 && (
                     <CustomFieldInputs
                       fields={otherFields}
@@ -601,6 +726,36 @@ function OutcomePicker({
           </button>
         )
       })}
+    </div>
+  )
+}
+
+function Warning({ children }: { children: React.ReactNode }) {
+  return (
+    <p role="status" className="mb-2 flex items-start gap-1.5 rounded-xl bg-amber-400/15 px-3 py-2 text-sm font-semibold text-amber-700 dark:text-amber-300">
+      <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+      <span>{children}</span>
+    </p>
+  )
+}
+
+/** Four Souls: minus / souls / plus, 0 to 10. */
+function SoulsStepper({ playerName, value, onChange }: { playerName: string; value: number | null; onChange: (n: number) => void }) {
+  const n = value ?? 0
+  const btn =
+    'flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-slate-200 font-bold transition active:scale-95 disabled:opacity-40 dark:bg-white/10'
+  return (
+    <div role="group" aria-label={`${playerName} souls`} className="flex items-center gap-2">
+      <button type="button" className={btn} aria-label={`${playerName} one soul less`} disabled={n <= 0} onClick={() => onChange(n - 1)}>
+        <Minus size={18} />
+      </button>
+      <output aria-live="polite" aria-label={`${playerName} souls count`} className="w-10 text-center text-xl font-extrabold tabular-nums">
+        {n}
+      </output>
+      <button type="button" className={btn} aria-label={`${playerName} one soul more`} disabled={n >= MAX_SOULS} onClick={() => onChange(n + 1)}>
+        <Plus size={18} />
+      </button>
+      {n >= SOULS_TO_WIN && <Ghost size={18} className="text-amber-400" aria-hidden="true" />}
     </div>
   )
 }
@@ -686,7 +841,8 @@ function parseScore(v: string | undefined) {
 /**
  * Keep only values for the game's fields; booleans default to false.
  * Clank! outcome games also keep `outcome` (and the booleans it implies), and
- * games played with Adventuring Party keep the player's character.
+ * games played with Adventuring Party keep the player's character, and
+ * Four Souls games keep `character` and `souls`.
  */
 function cleanCustom(values: CustomValues, game: Pick<Game, 'name' | 'custom_fields'>, expansions: string[] = []): CustomValues {
   const out: CustomValues = {}
@@ -703,6 +859,8 @@ function cleanCustom(values: CustomValues, game: Pick<Game, 'name' | 'custom_fie
     const character = characterOf({ custom_values: values })
     if (character) out[CHARACTER_KEY] = character
   }
+  // Four Souls: the character (trimmed) and souls (0 to 10).
+  if (isFourSouls(game)) Object.assign(out, fourSoulsValues(values))
   return out
 }
 

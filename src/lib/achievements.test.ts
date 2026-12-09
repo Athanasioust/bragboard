@@ -287,6 +287,70 @@ describe('Adventuring Party achievements', () => {
   })
 })
 
+describe('Four Souls achievements', () => {
+  const fs = { ...game('fs', 'win_loss'), name: 'Four Souls' }
+  const games = [...allGames, fs]
+  const ids = (sessions: Session[], playerId: string) => earnedIds(sessions, playerId, games)
+  /** A Four Souls game won by `winner`, with souls (and characters) per player. */
+  const fsGame = (n: number, winner: string, souls: Record<string, number | null>, characters: Record<string, string> = {}) =>
+    session(fs, day(n), Object.fromEntries(Object.keys(souls).map((p) => [p, null])), {
+      winners: [winner],
+      custom: Object.fromEntries(
+        Object.entries(souls).map(([p, s]) => [p, { ...(s === null ? {} : { souls: s }), ...(characters[p] ? { character: characters[p] } : {}) }]),
+      ),
+    })
+
+  it('Soul Collector after 25 souls in total, not 24', () => {
+    // 6 games x 4 souls = 24.
+    const six = Array.from({ length: 6 }, (_, i) => fsGame(i, 'a', { a: 4, b: 1 }))
+    expect(ids(six, 'a')).not.toContain('soul-collector')
+    expect(ids([...six, fsGame(6, 'b', { a: 1, b: 4 })], 'a')).toContain('soul-collector')
+  })
+
+  it('Soul Collector only counts Four Souls games', () => {
+    const lots = Array.from({ length: 10 }, (_, i) => session(wl, day(i), { a: null, b: null }, { winners: ['a'], custom: { a: { souls: 4 } } }))
+    expect(ids(lots, 'a')).not.toContain('soul-collector')
+  })
+
+  it('Heartbreaker: lose a Four Souls game with 3 souls', () => {
+    expect(ids([fsGame(0, 'a', { a: 4, b: 3 })], 'b')).toContain('heartbreaker')
+    expect(ids([fsGame(0, 'a', { a: 4, b: 2 })], 'b')).not.toContain('heartbreaker')
+    // Winning with 3 souls (an override) is not heartbreak.
+    expect(ids([fsGame(0, 'b', { a: 2, b: 3 })], 'b')).not.toContain('heartbreaker')
+  })
+
+  it('Flawless: win while every other player has 0 souls', () => {
+    expect(ids([fsGame(0, 'a', { a: 4, b: 0, c: 0 })], 'a')).toContain('flawless')
+    expect(ids([fsGame(0, 'a', { a: 4, b: 0, c: 1 })], 'a')).not.toContain('flawless')
+    // Souls not recorded for someone: unknown, so no badge.
+    expect(ids([fsGame(0, 'a', { a: 4, b: 0, c: null })], 'a')).not.toContain('flawless')
+    // The losers don't get it.
+    expect(ids([fsGame(0, 'a', { a: 4, b: 0 })], 'b')).not.toContain('flawless')
+  })
+
+  it('Identity Crisis after 10 different characters (names compared case-insensitively)', () => {
+    const names = ['Isaac', 'Maggy', 'Cain', 'Judas', 'Samson', 'Eve', 'Lilith', 'Blue Baby', 'Lazarus']
+    const nine = names.map((c, i) => fsGame(i, 'a', { a: 4, b: 0 }, { a: c }))
+    const repeat = fsGame(9, 'a', { a: 4, b: 0 }, { a: ' ISAAC ' })
+    expect(ids([...nine, repeat], 'a')).not.toContain('identity-crisis')
+    expect(ids([...nine, repeat, fsGame(10, 'b', { a: 0, b: 4 }, { a: 'My Homebrew' })], 'a')).toContain('identity-crisis')
+  })
+
+  it('old Four Souls sessions without souls or characters do not crash or earn anything', () => {
+    const old = [session(fs, day(0), { a: null, b: null }, { winners: ['a'] })]
+    for (const p of ['a', 'b']) {
+      const got = ids(old, p)
+      for (const id of ['soul-collector', 'heartbreaker', 'flawless', 'identity-crisis']) expect(got).not.toContain(id)
+    }
+  })
+
+  it('the new badges have unique ids', () => {
+    const all = ACHIEVEMENTS.map((a) => a.id)
+    expect(new Set(all).size).toBe(all.length)
+    expect(all).toEqual(expect.arrayContaining(['soul-collector', 'heartbreaker', 'flawless', 'identity-crisis', 'so-close']))
+  })
+})
+
 describe('extensibility', () => {
   it('accepts custom achievement definitions', () => {
     const firstWin: AchievementDef = { id: 'first-win', name: 'First blood', description: 'Win a game', icon: '🩸', check: (c) => c.won }
