@@ -53,6 +53,32 @@ describe('export / import', () => {
     expect(payloadToAppData({ ...parsed, sessions: old.sessions as typeof parsed.sessions }).sessions[0].expansions).toEqual([])
   })
 
+  it('round-trips Root game options, factions and Vagabonds', () => {
+    const root = { ...game('root', 'high_wins'), name: 'Root' }
+    const s = session(root, day(2), { a: 18, b: 22 }, {
+      gameOptions: { map: 'lake', end: 'coalition' },
+      custom: { a: { root_faction: 'vagabond', root_vagabond: 'thief' }, b: { root_faction: 'eyrie' } },
+    })
+    const d = appData([player('a'), player('b')], [root], [s])
+    const parsed = parseImport(JSON.stringify(toExportPayload(d)))
+    expect(parsed.sessions[0].game_options).toEqual({ map: 'lake', end: 'coalition' })
+    expect(parsed.session_players.find((sp) => sp.player_id === 'a')!.custom_values).toEqual({ root_faction: 'vagabond', root_vagabond: 'thief' })
+    expect(payloadToAppData(parsed).sessions[0].game_options).toEqual({ map: 'lake', end: 'coalition' })
+    expect(sessionsToCsv(d)).toContain('""map"":""lake""')
+  })
+
+  it('imports old exports without game options as {}', () => {
+    const p = toExportPayload(data)
+    const old = { ...p, sessions: p.sessions.map(({ game_options: _o, ...s }) => s) }
+    const parsed = parseImport(JSON.stringify(old))
+    expect(parsed.sessions[0].game_options).toEqual({})
+    for (const junk of [null, 'nope', [1, 2], 3]) {
+      const bad = { ...p, sessions: p.sessions.map((s) => ({ ...s, game_options: junk })) }
+      expect(parseImport(JSON.stringify(bad)).sessions[0].game_options).toEqual({})
+    }
+    expect(payloadToAppData({ ...parsed, sessions: old.sessions as typeof parsed.sessions }).sessions[0].game_options).toEqual({})
+  })
+
   it('rejects files that are not Bragboard exports', () => {
     expect(() => parseImport('not json')).toThrow(/valid JSON/)
     expect(() => parseImport('{"foo":1}')).toThrow(/not a Bragboard/)

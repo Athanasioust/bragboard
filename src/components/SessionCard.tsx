@@ -7,6 +7,7 @@ import { num } from '../lib/format'
 import { Avatar } from './ui'
 import { ADVENTURING_PARTY, findExpansion, hasExpansion, isClank } from '../lib/clank'
 import { CITIES_KNIGHTS, catanExpansionName, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
+import { endInfo, factionOf, findFaction, isRoot, rootOptions } from '../lib/games/root'
 
 export function SessionCard({ session }: { session: Session }) {
   const { players, games } = useLookups()
@@ -17,6 +18,8 @@ export function SessionCard({ session }: { session: Session }) {
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
   const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
   const citiesKnights = isCatan(game) && isCitiesKnightsSession(session)
+  const rootEnd = isRoot(game) ? rootOptions(session)?.end : undefined
+  const winnerFactions = isRoot(game) ? winners.map((w) => findFaction(factionOf(w.custom_values))).filter((f) => !!f) : []
 
   return (
     <Link to={`/session/${session.id}`} className="card block transition hover:border-brand-500/50 active:scale-[0.99]">
@@ -34,6 +37,11 @@ export function SessionCard({ session }: { session: Session }) {
             {citiesKnights && (
               <span className="truncate rounded-full bg-brand-500/15 px-1.5 py-px text-[10px] font-bold text-brand-600 dark:text-brand-400">
                 {catanExpansionName(CITIES_KNIGHTS)}
+              </span>
+            )}
+            {rootEnd && (
+              <span className="truncate rounded-full bg-amber-400/20 px-1.5 py-px text-[10px] font-bold text-amber-700 dark:text-amber-300">
+                {endInfo(rootEnd).icon} {endInfo(rootEnd).label}
               </span>
             )}
           </div>
@@ -57,6 +65,11 @@ export function SessionCard({ session }: { session: Session }) {
               >
                 {winners.map((w) => players.get(w.player_id)?.name).join(' & ')}
               </span>
+              {winnerFactions.length > 0 && (
+                <span className="shrink-0" title={winnerFactions.map((f) => f.name).join(' & ')}>
+                  {winnerFactions.map((f) => f.icon).join('')}
+                </span>
+              )}
             </span>
           )
         )}

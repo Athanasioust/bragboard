@@ -4,6 +4,7 @@ import type { AppData, CustomValues, Game, Player, Session } from './types'
 import { ADVENTURING_PARTY, AP_CHARACTERS, CHARACTER_KEY, isClankOutcomeGame, outcomeFromValues, outcomeToValues, type ClankOutcome } from './clank'
 import { FOUR_SOULS_CHARACTERS, FS_CHARACTER_KEY, SOULS_KEY, SOULS_TO_WIN, isFourSouls } from './games/fourSouls'
 import { CITIES_KNIGHTS, catanTarget } from './games/catan'
+import { ROOT_FACTIONS, ROOT_MAPS, ROOT_VAGABONDS, ROOT_FACTION_KEY, ROOT_VAGABOND_KEY, ROOT_WIN_VP as ROOT_WIN, VAGABOND, rootGameOptions, rootRanks, type RootEnd } from './games/root'
 import { sortSessions } from './stats'
 
 /**
@@ -106,6 +107,7 @@ export function demoData(): AppData {
       notes: rand() > 0.85 ? pick(['Epic comeback!', 'Rematch next week', 'Someone flipped the table', 'Close one']) : null,
       coop_won: coopWon,
       expansions,
+      game_options: {},
       created_at: d.toISOString(),
       players: results.map((r, idx) => {
         return {
@@ -146,6 +148,7 @@ export function demoData(): AppData {
       notes: null,
       coop_won: null,
       expansions,
+      game_options: {},
       created_at: d.toISOString(),
       players: results.map((r, idx) => ({
         session_id: id,
@@ -157,5 +160,65 @@ export function demoData(): AppData {
       })),
     })
   }
-  return { players, games: [...games, catan], sessions: sortSessions(sessions) }
+
+  // Root: about every three weeks, on varied maps. Mostly won by 30 VP, two Dominance wins
+  // and one Coalition. A third generator, so everything above stays exactly the same.
+  let seed3 = 2026
+  const rand3 = () => {
+    seed3 = (seed3 * 1664525 + 1013904223) % 4294967296
+    return seed3 / 4294967296
+  }
+  const mix = <T,>(arr: readonly T[]) => [...arr].sort(() => rand3() - 0.5)
+  const between = (lo: number, hi: number) => lo + Math.floor(rand3() * (hi - lo + 1))
+  const root: Game = { id: 'g7', name: 'Root', scoring_type: 'high_wins', image_url: null, custom_fields: [], created_at: created }
+  const rootStart = new Date()
+  rootStart.setMonth(rootStart.getMonth() - 9)
+  for (let i = 0; i < 12; i++) {
+    const d = new Date(rootStart)
+    d.setDate(d.getDate() + i * 22 + Math.floor(rand3() * 4))
+    if (d > new Date()) break
+    const id = `r${i + 1}`
+    const who = mix(players).slice(0, between(3, 5))
+    const end: RootEnd = i === 3 || i === 9 ? 'dominance' : i === 6 ? 'coalition' : 'points'
+    // Mostly base game factions early on, the expansions later.
+    const factions = mix(ROOT_FACTIONS.slice(0, i < 4 ? 6 : ROOT_FACTIONS.length).map((f) => f.id)).slice(0, who.length)
+    if (end === 'coalition' && !factions.includes(VAGABOND)) factions[factions.length - 1] = VAGABOND
+    const characters = mix(ROOT_VAGABONDS)
+    const customs = who.map((_, idx): CustomValues => {
+      const values: CustomValues = { [ROOT_FACTION_KEY]: factions[idx] }
+      if (factions[idx] === VAGABOND) values[ROOT_VAGABOND_KEY] = characters[idx].id
+      return values
+    })
+    const vagabondAt = factions.indexOf(VAGABOND)
+    const pool = who.filter((_, idx) => end === 'points' || factions[idx] !== VAGABOND)
+    const winner = pool.reduce((a, b) => (skill[a.id] * rand3() > skill[b.id] * rand3() ? a : b))
+    const winners = end === 'coalition' ? [winner.id, who[vagabondAt].id] : [winner.id]
+    const scores = who.map((p) => {
+      let score: number
+      if (end === 'points') score = p.id === winner.id ? ROOT_WIN + (rand3() > 0.7 ? between(1, 4) : 0) : between(12, 28)
+      else if (end === 'dominance') score = p.id === winner.id ? between(10, 22) : between(8, 27)
+      else score = winners.includes(p.id) ? between(12, 24) : between(8, 22)
+      return { player_id: p.id, score }
+    })
+    const results = rootRanks(scores, winners)
+    sessions.push({
+      id,
+      game_id: root.id,
+      played_at: toISODate(d),
+      notes: end === 'coalition' ? 'The Vagabond picked the right friend' : null,
+      coop_won: null,
+      expansions: [],
+      game_options: rootGameOptions(ROOT_MAPS[i % ROOT_MAPS.length].id, end),
+      created_at: d.toISOString(),
+      players: results.map((r, idx) => ({
+        session_id: id,
+        player_id: r.player_id,
+        score: scores[idx].score,
+        is_winner: r.is_winner,
+        rank: r.rank,
+        custom_values: customs[idx],
+      })),
+    })
+  }
+  return { players, games: [...games, catan, root], sessions: sortSessions(sessions) }
 }

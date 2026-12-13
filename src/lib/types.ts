@@ -48,6 +48,8 @@ export interface Session {
   coop_won: boolean | null
   /** Expansion ids used in this session (Clank! only for now), e.g. ["adventuring_party"]. */
   expansions: string[]
+  /** Game-specific options of this session (Root: { map, end }). Empty for other games and old sessions. */
+  game_options: Record<string, unknown>
   created_at: string
   players: SessionPlayer[]
 }

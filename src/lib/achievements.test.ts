@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { ACHIEVEMENTS, computeAchievements, type AchievementDef } from './achievements'
 import { appData, day, game, player, session } from './testUtils'
-import type { Session } from './types'
+import type { CustomValues, Session } from './types'
+import { ROOT_FACTIONS, ROOT_MAPS, rootRanks, type RootEnd } from './games/root'
 
 const high = game('high', 'high_wins')
 const wl = game('wl', 'win_loss')
@@ -356,5 +357,164 @@ describe('extensibility', () => {
     const firstWin: AchievementDef = { id: 'first-win', name: 'First blood', description: 'Win a game', icon: '🩸', check: (c) => c.won }
     const earned = computeAchievements(appData(players, allGames, wins(2, 'a', 'b')), [...ACHIEVEMENTS, firstWin])
     expect(earned.filter((e) => e.achievement.id === 'first-win').map((e) => e.playerId)).toEqual(['a'])
+  })
+})
+
+describe('Root achievements', () => {
+  const root = { ...game('root', 'high_wins'), name: 'Root' }
+  const six = ['a', 'b', 'c', 'd', 'e', 'f'].map(player)
+  const games = [...allGames, root]
+  const F = (faction: string, vagabond?: string): CustomValues => ({ root_faction: faction, ...(vagabond ? { root_vagabond: vagabond } : {}) })
+
+  /**
+   * One Root game. `table` maps player -> [VP, faction, vagabond?]. Winners default to
+   * the top scorer (30 VP ending); pass `winners` for Dominance / Coalition.
+   */
+  function rg(
+    n: number,
+    table: Record<string, [number | null, string?, string?]>,
+    opts: { end?: RootEnd; map?: string; winners?: string[] } = {},
+  ): Session {
+    const scores = Object.fromEntries(Object.entries(table).map(([pid, [vp]]) => [pid, vp]))
+    const custom = Object.fromEntries(
+      Object.entries(table).filter(([, [, f]]) => f).map(([pid, [, f, v]]) => [pid, F(f!, v)]),
+    )
+    const s = session(root, day(n), scores, { custom, gameOptions: { map: opts.map ?? 'fall', end: opts.end ?? 'points' } })
+    if (opts.winners) {
+      const ranks = rootRanks(Object.entries(scores).map(([player_id, score]) => ({ player_id, score })), opts.winners)
+      s.players = s.players.map((p) => ({ ...p, ...ranks.find((r) => r.player_id === p.player_id)! }))
+    }
+    return s
+  }
+  const ids = (sessions: Session[], pid = 'a') =>
+    computeAchievements(appData(six, games, sessions))
+      .filter((e) => e.playerId === pid)
+      .map((e) => e.achievement.id)
+  const win = (n: number, faction: string, opts: { map?: string; vp?: number } = {}) =>
+    rg(n, { a: [opts.vp ?? 31, faction], b: [20, faction === 'eyrie' ? 'marquise' : 'eyrie'] }, { map: opts.map })
+
+  it('every Root badge has a root- id', () => {
+    const rootIds = ACHIEVEMENTS.filter((a) => a.id.startsWith('root-')).map((a) => a.id)
+    expect(rootIds).toHaveLength(16)
+  })
+
+  it('Woodland Ruler: win with 5 different factions, not 4', () => {
+    const four = ['marquise', 'eyrie', 'alliance', 'riverfolk'].map((f, i) => win(i, f))
+    expect(ids(four)).not.toContain('root-woodland-ruler')
+    expect(ids([...four, win(9, 'lizards')])).toContain('root-woodland-ruler')
+    // Winning 5 times with the same faction doesn't count.
+    expect(ids([0, 1, 2, 3, 4].map((n) => win(n, 'marquise')))).not.toContain('root-woodland-ruler')
+  })
+
+  it('Dominant: win by Dominance (not by points, not losing it)', () => {
+    const dom = rg(0, { a: [12, 'eyrie'], b: [25, 'marquise'] }, { end: 'dominance', winners: ['a'] })
+    expect(ids([dom])).toContain('root-dominant')
+    expect(ids([dom], 'b')).not.toContain('root-dominant')
+    expect(ids([win(0, 'eyrie')])).not.toContain('root-dominant')
+  })
+
+  it('Better Together: both coalition winners earn it, the others do not', () => {
+    const co = rg(0, { a: [20, 'vagabond', 'thief'], b: [22, 'eyrie'], c: [25, 'marquise'] }, { end: 'coalition', winners: ['b', 'a'] })
+    expect(ids([co], 'a')).toContain('root-better-together')
+    expect(ids([co], 'b')).toContain('root-better-together')
+    expect(ids([co], 'c')).not.toContain('root-better-together')
+  })
+
+  it('Lone Wanderer: win as a Vagabond with 4+ players, not in a coalition', () => {
+    const solo = (n: number, size: number) =>
+      rg(n, Object.fromEntries(['a', 'b', 'c', 'd'].slice(0, size).map((p, i) => [p, p === 'a' ? [30, 'vagabond', 'ranger'] : [10 + i, ROOT_FACTIONS[i].id]])))
+    expect(ids([solo(0, 4)])).toContain('root-lone-wanderer')
+    expect(ids([solo(0, 3)])).not.toContain('root-lone-wanderer')
+    const co = rg(0, { a: [20, 'vagabond', 'thief'], b: [22, 'eyrie'], c: [25, 'marquise'], d: [5, 'alliance'] }, { end: 'coalition', winners: ['b', 'a'] })
+    expect(ids([co])).not.toContain('root-lone-wanderer')
+  })
+
+  it('Master of Disguise: 6 different Vagabond characters', () => {
+    const vb = (n: number, v: string) => rg(n, { a: [10, 'vagabond', v], b: [30, 'eyrie'] })
+    const five = ['thief', 'tinker', 'ranger', 'vagrant', 'scoundrel'].map((v, i) => vb(i, v))
+    expect(ids(five)).not.toContain('root-master-of-disguise')
+    expect(ids([...five, vb(5, 'thief')])).not.toContain('root-master-of-disguise')
+    expect(ids([...five, vb(6, 'arbiter')])).toContain('root-master-of-disguise')
+  })
+
+  it('Full Woodland: all 13 factions at least once', () => {
+    const all = ROOT_FACTIONS.map((f, i) => rg(i, { a: [10, f.id, f.id === 'vagabond' ? 'thief' : undefined], b: [30, f.id === 'eyrie' ? 'marquise' : 'eyrie'] }))
+    expect(ids(all.slice(0, 12))).not.toContain('root-full-woodland')
+    expect(ids(all)).toContain('root-full-woodland')
+  })
+
+  it('Landslide: win with 35+ VP', () => {
+    expect(ids([win(0, 'eyrie', { vp: 35 })])).toContain('root-landslide')
+    expect(ids([win(0, 'eyrie', { vp: 34 })])).not.toContain('root-landslide')
+    // 35 VP without winning doesn't count.
+    expect(ids([rg(0, { a: [35, 'eyrie'], b: [20, 'marquise'] }, { end: 'dominance', winners: ['b'] })])).not.toContain('root-landslide')
+  })
+
+  it('Photo Finish: win by 30 VP while another player had 28+', () => {
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [28, 'marquise'] })])).toContain('root-photo-finish')
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [27, 'marquise'] })])).not.toContain('root-photo-finish')
+    expect(ids([rg(0, { a: [15, 'eyrie'], b: [29, 'marquise'] }, { end: 'dominance', winners: ['a'] })])).not.toContain('root-photo-finish')
+  })
+
+  it('Woodland Tyrant: win while every other player has under 15 VP', () => {
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [14, 'marquise'], c: [3, 'alliance'] })])).toContain('root-woodland-tyrant')
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [15, 'marquise'], c: [3, 'alliance'] })])).not.toContain('root-woodland-tyrant')
+    // A missing score doesn't count as under 15.
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [null, 'marquise'] })])).not.toContain('root-woodland-tyrant')
+  })
+
+  it('Always the Bridesmaid: lose 3 Root games with 25+ VP', () => {
+    const lose = (n: number, vp: number) => rg(n, { a: [vp, 'eyrie'], b: [30, 'marquise'] })
+    expect(ids([lose(0, 25), lose(1, 29)])).not.toContain('root-always-the-bridesmaid')
+    expect(ids([lose(0, 25), lose(1, 29), lose(2, 24)])).not.toContain('root-always-the-bridesmaid')
+    expect(ids([lose(0, 25), lose(1, 29), lose(2, 26)])).toContain('root-always-the-bridesmaid')
+  })
+
+  it('World Traveler: play on all 6 maps', () => {
+    const maps = ROOT_MAPS.map((m, i) => rg(i, { a: [10, 'eyrie'], b: [30, 'marquise'] }, { map: m.id }))
+    expect(ids(maps.slice(0, 5))).not.toContain('root-world-traveler')
+    expect(ids(maps)).toContain('root-world-traveler')
+  })
+
+  it('Home Turf: win 3 games on the same map', () => {
+    expect(ids([win(0, 'eyrie', { map: 'lake' }), win(1, 'eyrie', { map: 'lake' }), win(2, 'eyrie', { map: 'fall' })])).not.toContain('root-home-turf')
+    expect(ids([win(0, 'eyrie', { map: 'lake' }), win(1, 'eyrie', { map: 'lake' }), win(2, 'eyrie', { map: 'lake' })])).toContain('root-home-turf')
+  })
+
+  it('Loyal Subject: play the same faction 10 times', () => {
+    const plays = (n: number) => Array.from({ length: n }, (_, i) => rg(i, { a: [10, 'duchy'], b: [30, 'eyrie'] }))
+    expect(ids(plays(9))).not.toContain('root-loyal-subject')
+    expect(ids(plays(10))).toContain('root-loyal-subject')
+  })
+
+  it('Crowded Woods: a 6-player Root game', () => {
+    const table = (size: number) =>
+      rg(0, Object.fromEntries(six.slice(0, size).map((p, i) => [p.id, [10 + i, ROOT_FACTIONS[i].id, ROOT_FACTIONS[i].id === 'vagabond' ? 'thief' : undefined]])))
+    expect(ids([table(5)])).not.toContain('root-crowded-woods')
+    expect(ids([table(6)])).toContain('root-crowded-woods')
+  })
+
+  it('Birds of a Feather: win with the Eyrie and with the Corvids', () => {
+    expect(ids([win(0, 'eyrie')])).not.toContain('root-birds-of-a-feather')
+    expect(ids([win(0, 'eyrie'), rg(1, { a: [10, 'corvids'], b: [30, 'eyrie'] })])).not.toContain('root-birds-of-a-feather')
+    expect(ids([win(0, 'eyrie'), win(5, 'corvids')])).toContain('root-birds-of-a-feather')
+  })
+
+  it('Militant Mind: win with the Marquise, the Hundreds and the Keepers', () => {
+    expect(ids([win(0, 'marquise'), win(1, 'hundreds')])).not.toContain('root-militant-mind')
+    expect(ids([win(0, 'marquise'), win(1, 'hundreds'), win(2, 'keepers')])).toContain('root-militant-mind')
+  })
+
+  it('old Root sessions without factions, map or ending never crash or earn Root badges', () => {
+    const old = session(root, day(0), { a: 36, b: 5 })
+    const earned = ids([old])
+    expect(earned.filter((id) => id.startsWith('root-') && id !== 'root-landslide' && id !== 'root-woodland-tyrant')).toEqual([])
+    const blank = session(root, day(1), { a: null, b: null })
+    expect(() => ids([old, blank])).not.toThrow()
+  })
+
+  it('Root badges ignore other games', () => {
+    const other = Array.from({ length: 10 }, (_, i) => session(high, day(i), { a: 40, b: 5 }, { custom: { a: F('eyrie') } }))
+    expect(ids(other).filter((id) => id.startsWith('root-'))).toEqual([])
   })
 })

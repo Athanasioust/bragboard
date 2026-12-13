@@ -18,6 +18,15 @@ import { biggestUpset, eloPredictionAccuracy, highestRatingEver } from '../lib/e
 import { characterStats, escapeValue, knockoutsByTableSize, riskProfile, usesAdventuringParty } from '../lib/clankStats'
 import { SOULS_TO_WIN, closestCall, fourSoulsCharacterStats, isFourSouls } from '../lib/games/fourSouls'
 import { averageWinningScore, catanVariantWinRates, hasBothVariants, isCatan, isCitiesKnightsSession, type VariantRecord } from '../lib/games/catan'
+import {
+  avgWinningVpByPlayerCount,
+  endInfo,
+  isRoot,
+  rootEndings,
+  rootFactionStats,
+  rootMapStats,
+  rootVagabondStats,
+} from '../lib/games/root'
 import { CharacterSection, CharacterTable } from '../components/CharacterTable'
 import { isClank } from '../lib/achievements'
 import { num, pct } from '../lib/format'
@@ -303,6 +312,7 @@ function GameTab({ data, gameId }: { data: AppData; gameId: string }) {
       {isClank(stats.game) && <ClankStats data={data} gameId={gameId} />}
       {isFourSouls(stats.game) && <FourSoulsStats data={data} gameId={gameId} />}
       {isCatan(stats.game) && <CatanStats data={data} gameId={gameId} />}
+      {isRoot(stats.game) && <RootStats data={data} gameId={gameId} />}
 
       {fieldStats.length > 0 && <CustomFieldStats stats={fieldStats} />}
     </div>
@@ -458,6 +468,104 @@ function CatanStats({ data, gameId }: { data: AppData; gameId: string }) {
             </tbody>
           </table>
           <p className="muted mt-3 text-xs">Win rate (wins / games) in each version.</p>
+        </section>
+      )}
+    </>
+  )
+}
+
+function RootStats({ data, gameId }: { data: AppData; gameId: string }) {
+  const factions = useMemo(() => rootFactionStats(data, gameId), [data, gameId])
+  const vagabonds = useMemo(() => rootVagabondStats(data, gameId), [data, gameId])
+  const endings = useMemo(() => rootEndings(data, gameId), [data, gameId])
+  const maps = useMemo(() => rootMapStats(data, gameId), [data, gameId])
+  const bySize = useMemo(() => avgWinningVpByPlayerCount(data, gameId), [data, gameId])
+
+  return (
+    <>
+      {factions.length > 0 && (
+        <CharacterSection title="Factions" label="Faction" subtitle="Root · Avg = average VP" rows={factions} showAvg />
+      )}
+
+      {vagabonds.length > 0 && (
+        <CharacterSection title="Vagabond characters" label="Vagabond" subtitle="Games played as each Vagabond" rows={vagabonds} />
+      )}
+
+      {endings.total > 0 && (
+        <section className="card">
+          <h2 className="section-title">How games ended</h2>
+          <div className="flex flex-col gap-2">
+            {endings.rows.map((r) => {
+              const info = endInfo(r.end)
+              return (
+                <div key={r.end} className="flex items-center gap-3">
+                  <span className="w-28 shrink-0 text-sm font-semibold">
+                    <span aria-hidden="true">{info.icon}</span> {info.label}
+                  </span>
+                  <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-white/5">
+                    <div className="h-full rounded-full bg-amber-400 transition-all" style={{ width: `${r.share * 100}%` }} />
+                  </div>
+                  <span className="muted w-20 shrink-0 text-right text-xs tabular-nums">
+                    {r.count} · {pct(r.share)}
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+        </section>
+      )}
+
+      {maps.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Win rate by map</h2>
+          <table className="w-full table-fixed text-sm">
+            <thead className="muted text-left text-[11px] uppercase tracking-wide">
+              <tr>
+                <th className="w-20 pb-2 font-bold">Map</th>
+                <th className="w-14 pb-2 text-right font-bold">Games</th>
+                <th className="pb-2 pl-3 font-bold">Best faction</th>
+              </tr>
+            </thead>
+            <tbody>
+              {maps.map((m) => (
+                <tr key={m.map} className="border-t border-slate-100 dark:border-white/5">
+                  <td className="py-2 font-semibold">{m.name}</td>
+                  <td className="py-2 text-right tabular-nums">{m.games}</td>
+                  <td className="py-2 pl-3">
+                    {m.best ? (
+                      <span className="block min-w-0 leading-tight">
+                        <span className="block font-semibold break-words" style={{ color: m.best.faction.color }}>
+                          <span aria-hidden="true">{m.best.faction.icon}</span> {m.best.faction.name}
+                        </span>
+                        <span className="muted text-xs tabular-nums">
+                          {pct(m.best.winRate)} {m.best.wins}/{m.best.played}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="muted">–</span>
+                    )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted mt-3 text-xs">The faction that wins most often on each map (win rate, wins / games).</p>
+        </section>
+      )}
+
+      {bySize.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">Average winning VP</h2>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {bySize.map((r) => (
+              <Stat
+                key={r.players}
+                label={`${r.players} players`}
+                value={num(r.avg)}
+                sub={`${r.games} ${r.games === 1 ? 'game' : 'games'}`}
+              />
+            ))}
+          </div>
         </section>
       )}
     </>

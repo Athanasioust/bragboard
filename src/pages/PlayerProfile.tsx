@@ -23,6 +23,7 @@ import { CustomFieldStats } from './Stats'
 import { CharacterSection } from '../components/CharacterTable'
 import { playerCharacterStats } from '../lib/clankStats'
 import { playerAverageSouls, playerFourSoulsCharacterStats } from '../lib/games/fourSouls'
+import { playerRootFactionStats } from '../lib/games/root'
 
 export default function PlayerProfile() {
   const { id = '' } = useParams()
@@ -44,6 +45,8 @@ export default function PlayerProfile() {
   const characters = useMemo(() => playerCharacterStats(data, id), [data, id])
   const fsCharacters = useMemo(() => playerFourSoulsCharacterStats(data, id), [data, id])
   const avgSouls = useMemo(() => playerAverageSouls(data, id), [data, id])
+  const rootFactions = useMemo(() => playerRootFactionStats(data, id), [data, id])
+  const favorite = rootFactions[0]
 
   const perGame = useMemo(() => {
     const out = new Map<string, { played: number; wins: number; best: number | null }>()
@@ -116,6 +119,20 @@ export default function PlayerProfile() {
       {avgSouls && (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
           <Stat label="Avg souls" value={num(avgSouls.avg)} sub={`Four Souls · ${avgSouls.games} ${avgSouls.games === 1 ? 'game' : 'games'}`} />
+        </div>
+      )}
+
+      {favorite && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <Stat
+            label="Favorite faction"
+            value={
+              <span className="block truncate text-xl" style={{ color: favorite.color }} title={favorite.name}>
+                <span aria-hidden="true">{favorite.icon}</span> {favorite.name}
+              </span>
+            }
+            sub={`Root · ${favorite.played} ${favorite.played === 1 ? 'game' : 'games'} · ${pct(favorite.winRate)} win rate`}
+          />
         </div>
       )}
 
@@ -212,6 +229,10 @@ export default function PlayerProfile() {
       {characters.length > 0 && <CharacterSection subtitle="Clank! Adventuring Party" rows={characters} />}
 
       {fsCharacters.length > 0 && <CharacterSection subtitle="Four Souls" rows={fsCharacters} />}
+
+      {rootFactions.length > 0 && (
+        <CharacterSection title="Factions" label="Faction" subtitle="Root · Avg = average VP" rows={rootFactions} showAvg />
+      )}
 
       {timeline.length > 0 && (
         <section>

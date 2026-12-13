@@ -3,6 +3,7 @@ import { sessionDeltas, START_RATING, topRated, type Ratings } from './elo'
 import { finishedAbove, indexBy, isCompetitive, winningMargin } from './stats'
 import { ADVENTURING_PARTY, hasExpansion, isClank, sessionCharacter } from './clank'
 import { characterKey, fourSoulsCharacterOf, isFourSouls, soulsOf } from './games/fourSouls'
+import { ROOT_FACTIONS, ROOT_MAPS, factionOf, isRoot, isVagabond, rootOptions, vagabondOf } from './games/root'
 
 /**
  * Everything an achievement can look at, from one player's point of view,
@@ -47,6 +48,25 @@ export interface AchievementContext {
   fourSoulsTotal: number
   /** Different Four Souls characters played so far (names compared case-insensitively). */
   fourSoulsCharacters: number
+  /** Root progress so far, across every Root title. */
+  root: RootProgress
+}
+
+export interface RootProgress {
+  /** Faction ids this player has won with. */
+  factionsWon: ReadonlySet<string>
+  /** Faction ids this player has played. */
+  factionsPlayed: ReadonlySet<string>
+  /** Vagabond character ids this player has played. */
+  vagabondsPlayed: ReadonlySet<string>
+  /** Map ids this player has played on. */
+  mapsPlayed: ReadonlySet<string>
+  /** Map id -> wins on that map. */
+  mapWins: ReadonlyMap<string, number>
+  /** Faction id -> games played with it. */
+  factionPlays: ReadonlyMap<string, number>
+  /** Root games lost with 25 VP or more. */
+  highVpLosses: number
 }
 
 export interface AchievementDef {
@@ -70,6 +90,11 @@ export { isClank }
 const flag = (e: SessionPlayer | null | undefined, key: string) => e?.custom_values?.[key] === true
 const escaped = (e: SessionPlayer | null | undefined) => flag(e, 'escaped')
 const knockedOut = (e: SessionPlayer | null | undefined) => flag(e, 'knocked_out_in_depths')
+
+const vp = (e: SessionPlayer | null | undefined) => (typeof e?.score === 'number' && Number.isFinite(e.score) ? e.score : null)
+const rootEnd = (s: Session) => rootOptions(s)?.end ?? null
+const maxOf = (m: ReadonlyMap<string, number>) => Math.max(0, ...m.values())
+const wonWithAll = (c: AchievementContext, ids: string[]) => ids.every((id) => c.root.factionsWon.has(id))
 
 /** Finished last (tied counts) while someone else finished above them. */
 const finishedWorst = (c: AchievementContext) =>
@@ -303,6 +328,131 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     icon: '🎭',
     check: (c) => c.fourSoulsCharacters >= 10,
   },
+  {
+    id: 'root-woodland-ruler',
+    name: 'Woodland Ruler',
+    description: 'Win Root with 5 different factions',
+    icon: '🌳',
+    check: (c) => c.root.factionsWon.size >= 5,
+  },
+  {
+    id: 'root-dominant',
+    name: 'Dominant',
+    description: 'Win a Root game by Dominance',
+    icon: '👑',
+    check: (c) => isRoot(c.game) && c.won && rootEnd(c.session) === 'dominance',
+  },
+  {
+    id: 'root-better-together',
+    name: 'Better Together',
+    description: 'Win a Root game in a Coalition',
+    icon: '🤝',
+    check: (c) => isRoot(c.game) && c.won && rootEnd(c.session) === 'coalition',
+  },
+  {
+    id: 'root-lone-wanderer',
+    name: 'Lone Wanderer',
+    description: 'Win Root as a Vagabond (not in a Coalition) with 4 or more players',
+    icon: '🦝',
+    check: (c) =>
+      isRoot(c.game) &&
+      c.won &&
+      isVagabond(c.entry.custom_values) &&
+      rootEnd(c.session) !== 'coalition' &&
+      c.session.players.filter((p) => p.is_winner).length === 1 &&
+      c.session.players.length >= 4,
+  },
+  {
+    id: 'root-master-of-disguise',
+    name: 'Master of Disguise',
+    description: 'Play 6 different Vagabond characters in Root',
+    icon: '🎭',
+    check: (c) => c.root.vagabondsPlayed.size >= 6,
+  },
+  {
+    id: 'root-full-woodland',
+    name: 'Full Woodland',
+    description: `Play all ${ROOT_FACTIONS.length} Root factions at least once`,
+    icon: '🐾',
+    check: (c) => c.root.factionsPlayed.size >= ROOT_FACTIONS.length,
+  },
+  {
+    id: 'root-landslide',
+    name: 'Landslide',
+    description: 'Win a Root game with 35 VP or more',
+    icon: '💥',
+    check: (c) => isRoot(c.game) && c.won && (vp(c.entry) ?? 0) >= 35,
+  },
+  {
+    id: 'root-photo-finish',
+    name: 'Photo Finish',
+    description: 'Win Root by 30 VP while another player had 28 VP or more',
+    icon: '📸',
+    check: (c) => isRoot(c.game) && c.won && rootEnd(c.session) === 'points' && c.others.some((o) => (vp(o) ?? 0) >= 28),
+  },
+  {
+    id: 'root-woodland-tyrant',
+    name: 'Woodland Tyrant',
+    description: 'Win a Root game while every other player has under 15 VP',
+    icon: '🗡️',
+    check: (c) =>
+      isRoot(c.game) &&
+      c.won &&
+      c.others.length > 0 &&
+      c.others.every((o) => {
+        const s = vp(o)
+        return s !== null && s < 15
+      }),
+  },
+  {
+    id: 'root-always-the-bridesmaid',
+    name: 'Always the Bridesmaid',
+    description: 'Lose 3 Root games with 25 VP or more',
+    icon: '🥈',
+    check: (c) => c.root.highVpLosses >= 3,
+  },
+  {
+    id: 'root-world-traveler',
+    name: 'World Traveler',
+    description: `Play Root on all ${ROOT_MAPS.length} maps`,
+    icon: '🗺️',
+    check: (c) => c.root.mapsPlayed.size >= ROOT_MAPS.length,
+  },
+  {
+    id: 'root-home-turf',
+    name: 'Home Turf',
+    description: 'Win 3 Root games on the same map',
+    icon: '📍',
+    check: (c) => maxOf(c.root.mapWins) >= 3,
+  },
+  {
+    id: 'root-loyal-subject',
+    name: 'Loyal Subject',
+    description: 'Play the same Root faction 10 times',
+    icon: '🛡️',
+    check: (c) => maxOf(c.root.factionPlays) >= 10,
+  },
+  {
+    id: 'root-crowded-woods',
+    name: 'Crowded Woods',
+    description: 'Play a 6-player Root game',
+    icon: '🌲',
+    check: (c) => isRoot(c.game) && c.session.players.length >= 6,
+  },
+  {
+    id: 'root-birds-of-a-feather',
+    name: 'Birds of a Feather',
+    description: 'Win Root with the Eyrie Dynasties and with the Corvid Conspiracy',
+    icon: '🐦',
+    check: (c) => wonWithAll(c, ['eyrie', 'corvids']),
+  },
+  {
+    id: 'root-militant-mind',
+    name: 'Militant Mind',
+    description: 'Win Root with Marquise de Cat, Lord of the Hundreds and Keepers in Iron',
+    icon: '⚔️',
+    check: (c) => wonWithAll(c, ['marquise', 'hundreds', 'keepers']),
+  },
 ]
 
 interface PlayerState {
@@ -322,6 +472,15 @@ interface PlayerState {
   characterWins: Map<string, number>
   fourSoulsTotal: number
   fourSoulsCharacters: Set<string>
+  root: {
+    factionsWon: Set<string>
+    factionsPlayed: Set<string>
+    vagabondsPlayed: Set<string>
+    mapsPlayed: Set<string>
+    mapWins: Map<string, number>
+    factionPlays: Map<string, number>
+    highVpLosses: number
+  }
 }
 
 /** Replay history and return every earned achievement, in the order earned. */
@@ -353,6 +512,15 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
           characterWins: new Map(),
           fourSoulsTotal: 0,
           fourSoulsCharacters: new Set(),
+          root: {
+            factionsWon: new Set(),
+            factionsPlayed: new Set(),
+            vagabondsPlayed: new Set(),
+            mapsPlayed: new Set(),
+            mapWins: new Map(),
+            factionPlays: new Map(),
+            highVpLosses: 0,
+          },
         }),
       )
     return s
@@ -409,6 +577,25 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
         if (character) st.fourSoulsCharacters.add(characterKey(character))
       }
 
+      if (isRoot(game)) {
+        // Old sessions may have no faction or map: those parts are simply skipped.
+        const r = st.root
+        const faction = factionOf(entry.custom_values)
+        if (faction) {
+          r.factionsPlayed.add(faction)
+          r.factionPlays.set(faction, (r.factionPlays.get(faction) ?? 0) + 1)
+          if (won) r.factionsWon.add(faction)
+        }
+        const vagabond = vagabondOf(entry.custom_values)
+        if (vagabond) r.vagabondsPlayed.add(vagabond)
+        const map = rootOptions(session)?.map
+        if (map) {
+          r.mapsPlayed.add(map)
+          if (won) r.mapWins.set(map, (r.mapWins.get(map) ?? 0) + 1)
+        }
+        if (!won && (vp(entry) ?? 0) >= 25) r.highVpLosses++
+      }
+
       const ctx: AchievementContext = {
         player,
         session,
@@ -440,6 +627,7 @@ export function computeAchievements(data: AppData, defs: AchievementDef[] = ACHI
         characterWins: st.characterWins,
         fourSoulsTotal: st.fourSoulsTotal,
         fourSoulsCharacters: st.fourSoulsCharacters.size,
+        root: st.root,
       }
 
       for (const def of defs) {

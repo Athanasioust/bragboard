@@ -62,11 +62,14 @@ create table if not exists public.sessions (
   notes text,
   coop_won boolean,
   expansions jsonb not null default '[]'::jsonb, -- expansion ids, e.g. ["adventuring_party"]
+  game_options jsonb not null default '{}'::jsonb, -- per-game options, e.g. Root: {"map": "fall", "end": "points"}
   created_at timestamptz not null default now()
 );
 
 -- Databases created before expansions existed.
 alter table public.sessions add column if not exists expansions jsonb not null default '[]'::jsonb;
+-- Databases created before game options existed.
+alter table public.sessions add column if not exists game_options jsonb not null default '{}'::jsonb;
 
 create table if not exists public.session_players (
   session_id uuid not null references public.sessions(id) on delete cascade,
@@ -114,8 +117,9 @@ end $$;
 -- ---------------------------------------------------------------------
 -- save_session: create or update a session and its players in one
 -- transaction. Runs with the caller's rights, so RLS still applies.
---   p_session: {id?, game_id, played_at, notes, coop_won, expansions?}
---              (expansions missing or not an array = [])
+--   p_session: {id?, game_id, played_at, notes, coop_won, expansions?, game_options?}
+--              (expansions missing or not an array = [];
+--               game_options missing or not an object = {})
 --   p_players: [{player_id, score, is_winner, rank, custom_values}]
 -- ---------------------------------------------------------------------
 create or replace function public.save_session(p_session jsonb, p_players jsonb)
@@ -130,6 +134,10 @@ declare
     when jsonb_typeof(p_session->'expansions') = 'array' then p_session->'expansions'
     else '[]'::jsonb
   end;
+  v_game_options jsonb := case
+    when jsonb_typeof(p_session->'game_options') = 'object' then p_session->'game_options'
+    else '{}'::jsonb
+  end;
 begin
   if not public.is_admin() then
     raise exception 'Only the admin can save sessions' using errcode = '42501';
@@ -138,13 +146,14 @@ begin
   v_id := nullif(p_session->>'id', '')::uuid;
 
   if v_id is null then
-    insert into public.sessions (game_id, played_at, notes, coop_won, expansions)
+    insert into public.sessions (game_id, played_at, notes, coop_won, expansions, game_options)
     values (
       (p_session->>'game_id')::uuid,
       coalesce((p_session->>'played_at')::date, current_date),
       nullif(p_session->>'notes', ''),
       (p_session->>'coop_won')::boolean,
-      v_expansions
+      v_expansions,
+      v_game_options
     )
     returning id into v_id;
   else
@@ -153,7 +162,8 @@ begin
       played_at = coalesce((p_session->>'played_at')::date, current_date),
       notes = nullif(p_session->>'notes', ''),
       coop_won = (p_session->>'coop_won')::boolean,
-      expansions = v_expansions
+      expansions = v_expansions,
+      game_options = v_game_options
     where id = v_id;
     delete from public.session_players where session_id = v_id;
   end if;
@@ -197,3 +207,9 @@ on conflict (name) do nothing;
 insert into public.games (name, scoring_type, custom_fields)
 select 'Catan', 'high_wins', '[]'::jsonb
 where not exists (select 1 from public.games where lower(name) = 'catan');
+
+-- Root (factions per player in custom_values; map and ending in sessions.game_options).
+-- Skipped when a game named Root already exists, whatever its capitalisation.
+insert into public.games (name, scoring_type, custom_fields)
+select 'Root', 'high_wins', '[]'::jsonb
+where not exists (select 1 from public.games where lower(name) = 'root');

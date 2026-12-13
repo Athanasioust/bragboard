@@ -19,7 +19,13 @@ export function session(
   g: Game,
   date: string,
   scores: Record<string, number | null>,
-  opts: { winners?: string[]; coopWon?: boolean; custom?: Record<string, CustomValues>; expansions?: string[] } = {},
+  opts: {
+    winners?: string[]
+    coopWon?: boolean
+    custom?: Record<string, CustomValues>
+    expansions?: string[]
+    gameOptions?: Record<string, unknown>
+  } = {},
 ): Session {
   counter++
   const id = `s${counter}`
@@ -32,6 +38,7 @@ export function session(
     notes: null,
     coop_won: g.scoring_type === 'coop' ? (opts.coopWon ?? false) : null,
     expansions: opts.expansions ?? [],
+    game_options: opts.gameOptions ?? {},
     created_at: `${date}T00:00:00.${String(counter).padStart(6, '0')}Z`,
     players: results.map((r) => ({
       session_id: id,

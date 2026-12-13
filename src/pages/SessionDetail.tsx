@@ -22,6 +22,7 @@ import {
 } from '../lib/clank'
 import { SOULS_TO_WIN, fourSoulsCharacterOf, isFourSouls, soulsOf } from '../lib/games/fourSouls'
 import { CITIES_KNIGHTS, catanExpansionName, catanTarget, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
+import { endInfo, factionOf, findFaction, findMap, findVagabond, isRoot, rootOptions, vagabondOf } from '../lib/games/root'
 import { Avatar, ConfirmDialog, EmptyState, ErrorText, errorMessage } from '../components/ui'
 
 export default function SessionDetail() {
@@ -44,6 +45,8 @@ export default function SessionDetail() {
   const fourSouls = isFourSouls(game)
   const catan = isCatan(game)
   const citiesKnights = catan && isCitiesKnightsSession(session)
+  const root = isRoot(game)
+  const rootOpts = root ? rootOptions(session) : null
   // Outcome games show one outcome label instead of three separate yes/no values.
   const fields = (game?.custom_fields ?? []).filter(
     (f) => !(outcomeGame && (OUTCOME_FIELD_KEYS as readonly string[]).includes(f.key)) && f.key !== OUTCOME_KEY,
@@ -90,6 +93,16 @@ export default function SessionDetail() {
               </span>
             </div>
           )}
+          {root && rootOpts && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-xs font-bold text-amber-700 dark:text-amber-300">
+                {endInfo(rootOpts.end).icon} {endInfo(rootOpts.end).badge}
+              </span>
+              <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold dark:bg-white/10">
+                🗺️ {findMap(rootOpts.map)?.name} map
+              </span>
+            </div>
+          )}
         </div>
         {isAdmin && (
           <div className="flex gap-1">
@@ -120,6 +133,8 @@ export default function SessionDetail() {
           const character = party ? findCharacter(sessionCharacter(session, sp)) : undefined
           const fsCharacter = fourSouls ? fourSoulsCharacterOf(sp.custom_values) : null
           const souls = fourSouls ? soulsOf(sp.custom_values) : null
+          const faction = root ? findFaction(factionOf(sp.custom_values)) : undefined
+          const vagabond = root ? findVagabond(vagabondOf(sp.custom_values)) : undefined
           const chips = fields.filter((f) => {
             const v = sp.custom_values?.[f.key]
             return !(v === undefined || v === null || v === '' || v === false)
@@ -143,6 +158,12 @@ export default function SessionDetail() {
                   {character && (
                     <div className="muted truncate text-xs font-semibold" title={character.name}>
                       {character.icon} {character.name}
+                    </div>
+                  )}
+                  {faction && (
+                    <div className="truncate text-xs font-bold" style={{ color: faction.color }} title={faction.name}>
+                      <span aria-hidden="true">{faction.icon}</span> {faction.name}
+                      {vagabond && <span className="muted font-semibold"> · {vagabond.name}</span>}
                     </div>
                   )}
                   {fsCharacter && (
@@ -184,7 +205,7 @@ export default function SessionDetail() {
         })}
       </div>
 
-      {margin && margin.margin > 0 && (
+      {margin && margin.margin > 0 && (!root || !rootOpts || rootOpts.end === 'points') && (
         <div className="muted mt-3 text-center text-sm">Won by {num(margin.margin)} point{margin.margin === 1 ? '' : 's'}</div>
       )}
 

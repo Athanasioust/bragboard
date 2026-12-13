@@ -46,6 +46,38 @@ import {
   isValidCatanScore,
   nobodyReachedTarget,
 } from '../lib/games/catan'
+import {
+  DEFAULT_ROOT_MAP,
+  ROOT_ENDS,
+  ROOT_FACTIONS,
+  ROOT_FACTION_KEY,
+  ROOT_MAPS,
+  ROOT_ONE_WINNER_MESSAGE,
+  ROOT_VAGABONDS,
+  ROOT_VAGABOND_KEY,
+  MAX_ROOT_VP,
+  VAGABOND,
+  byBox,
+  factionHolders,
+  factionOf,
+  findFaction,
+  isRoot,
+  isValidRootVP,
+  isVagabond,
+  rootGameOptions,
+  rootOptions,
+  rootRanks,
+  rootSetupProblem,
+  rootTopTie,
+  rootValues,
+  rootWarning,
+  rootWinners,
+  vagabondHolder,
+  withoutRoot,
+  type RootEnd,
+  type RootMap,
+  type RootPick,
+} from '../lib/games/root'
 import { Avatar, EmptyState, ErrorText, PageHeader, errorMessage } from '../components/ui'
 import { CharacterPicker } from '../components/CharacterPicker'
 import { celebrate } from '../components/confetti'
@@ -79,6 +111,11 @@ export default function LogGame() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [initialized, setInitialized] = useState(false)
+  // Root: map, how the game ended, and the winners picked by hand (Dominance / Coalition).
+  const [rootMap, setRootMap] = useState<RootMap>(DEFAULT_ROOT_MAP)
+  const [rootEnd, setRootEnd] = useState<RootEnd>('points')
+  const [rootWinner, setRootWinner] = useState<string | null>(null)
+  const [rootPartner, setRootPartner] = useState<string | null>(null)
 
   const game: Game | undefined = data.games.find((g) => g.id === gameId)
 
@@ -106,7 +143,29 @@ export default function LogGame() {
       )
       setExpansions(g && (isClank(g) || isCatan(g)) && Array.isArray(editing.expansions) ? editing.expansions : [])
       setNotes(editing.notes ?? '')
-      if (g) {
+      if (g && isRoot(g)) {
+        const options = rootOptions(editing)
+        const end = options?.end ?? 'points'
+        setRootMap(options?.map ?? DEFAULT_ROOT_MAP)
+        setRootEnd(end)
+        const won = editing.players.filter((p) => p.is_winner)
+        if (end === 'coalition') {
+          setRootWinner(won.find((p) => !isVagabond(p.custom_values))?.player_id ?? null)
+          setRootPartner(won.find((p) => isVagabond(p.custom_values))?.player_id ?? null)
+        } else if (end === 'dominance') {
+          setRootWinner(won[0]?.player_id ?? null)
+        } else {
+          // A winner who isn't the single top scorer was picked by hand (a tie for first).
+          const auto = rootWinners(
+            editing.players.map((p) => ({ player_id: p.player_id, score: p.score, faction: factionOf(p.custom_values) })),
+            'points',
+          ).winners
+          if (won.length > 0 && !(won.length === 1 && auto[0] === won[0].player_id)) {
+            setOverride(true)
+            setManual(Object.fromEntries(editing.players.map((p) => [p.player_id, { rank: p.rank ?? 1, is_winner: p.is_winner }])))
+          }
+        }
+      } else if (g) {
         const auto = computeResults(
           g.scoring_type,
           editing.players.map((p) => ({ player_id: p.player_id, score: p.score })),
@@ -131,7 +190,12 @@ export default function LogGame() {
     if (id !== gameId) {
       // Expansions and their characters belong to the game that was picked.
       setExpansions([])
-      setCustom((c) => Object.fromEntries(Object.entries(c).map(([pid, v]) => [pid, withoutCharacter(v)])))
+      setCustom((c) => Object.fromEntries(Object.entries(c).map(([pid, v]) => [pid, withoutRoot(withoutCharacter(v))])))
+      // So do Root's map, ending, factions and winners.
+      setRootMap(DEFAULT_ROOT_MAP)
+      setRootEnd('points')
+      setRootWinner(null)
+      setRootPartner(null)
     }
     setGameId(id)
     setOverride(false)
@@ -148,8 +212,10 @@ export default function LogGame() {
   function togglePlayer(pid: string) {
     setSelected((cur) => (cur.includes(pid) ? cur.filter((x) => x !== pid) : [...cur, pid]))
     setWinners((w) => w.filter((x) => x !== pid))
-    // A player who leaves the table frees their character.
-    setCustom((c) => (c[pid] ? { ...c, [pid]: withoutCharacter(c[pid]) } : c))
+    // A player who leaves the table frees their character (and Root faction).
+    setCustom((c) => (c[pid] ? { ...c, [pid]: withoutRoot(withoutCharacter(c[pid])) } : c))
+    setRootWinner((w) => (w === pid ? null : w))
+    setRootPartner((w) => (w === pid ? null : w))
   }
 
   const clank = !!game && isClank(game)
@@ -159,6 +225,7 @@ export default function LogGame() {
   const catan = isCatan(game)
   const citiesKnights = catan && expansions.includes(CITIES_KNIGHTS)
   const target = catanTarget(citiesKnights ? [CITIES_KNIGHTS] : [])
+  const root = isRoot(game)
   /** Winner the souls picked automatically, so it can be undone when the souls change again. */
   const autoPicked = useRef<string | null>(null)
 
@@ -214,6 +281,41 @@ export default function LogGame() {
     }
   }
 
+  /** Root: a player's faction. Leaving the Vagabond drops the character, and a winner pick that no longer fits. */
+  function setFaction(pid: string, faction: string) {
+    setCustom((c) => {
+      const rest = withoutRoot(c[pid] ?? {})
+      if (!faction) return { ...c, [pid]: rest }
+      const next: CustomValues = { ...rest, [ROOT_FACTION_KEY]: faction }
+      const character = c[pid]?.[ROOT_VAGABOND_KEY]
+      if (faction === VAGABOND && character) next[ROOT_VAGABOND_KEY] = character
+      return { ...c, [pid]: next }
+    })
+    if (faction === VAGABOND) setRootWinner((w) => (w === pid ? null : w))
+    else setRootPartner((w) => (w === pid ? null : w))
+  }
+
+  function setVagabondCharacter(pid: string, id: string) {
+    setCustom((c) => {
+      const { [ROOT_VAGABOND_KEY]: _drop, ...rest } = c[pid] ?? {}
+      return { ...c, [pid]: id ? { ...rest, [ROOT_VAGABOND_KEY]: id } : rest }
+    })
+  }
+
+  function pickEnd(end: RootEnd) {
+    setRootEnd(end)
+    setRootWinner(null)
+    setRootPartner(null)
+    // Picking the winner by hand ("Adjust results") is only for a tie in a 30 VP game.
+    if (end !== 'points') setOverride(false)
+  }
+
+  const nameOf = (pid: string) => data.players.find((p) => p.id === pid)?.name ?? 'a player'
+  const rootPicks: RootPick[] = selected.map((pid) => {
+    const v = custom[pid]?.[ROOT_VAGABOND_KEY]
+    return { player_id: pid, faction: factionOf(custom[pid]), vagabond: typeof v === 'string' ? v : null }
+  })
+
   // A player knocked out in the depths (Clank!) always scores 0, whatever was typed.
   const knockedOut = (pid: string) => isKnockedOut(game, custom[pid])
   const scoreFor = (pid: string, raw: string | undefined) => (knockedOut(pid) ? 0 : parseScore(raw))
@@ -232,7 +334,15 @@ export default function LogGame() {
     [game, selected, scores, winners, coopWon, custom],
   )
 
-  const results: ComputedResult[] = override
+  // Root: winners from the ending (or picked by hand for a tie), everyone else ranked by VP.
+  const rootEntries = selected.map((pid) => ({ player_id: pid, score: parsed(pid), faction: factionOf(custom[pid]) }))
+  const rootSelection = rootEnd === 'points' ? {} : { winner: rootWinner, partner: rootPartner }
+  const rootAuto = root ? rootWinners(rootEntries, rootEnd, rootSelection) : null
+  const rootPicked = root && override ? selected.filter((pid) => manual[pid]?.is_winner) : (rootAuto?.winners ?? [])
+
+  const results: ComputedResult[] = root
+    ? rootRanks(rootEntries, rootPicked)
+    : override
     ? selected.map((pid) => ({
         player_id: pid,
         rank: manual[pid]?.rank ?? auto.find((r) => r.player_id === pid)?.rank ?? 1,
@@ -269,26 +379,45 @@ export default function LogGame() {
         : []
     // Read typed values from the fields themselves: some mobile keyboards can leave
     // React state behind what the field shows (IME composition, autofill).
-    const root = rootRef.current
+    const rootEl = rootRef.current
     const liveScores: Record<string, string> = { ...scores }
     for (const pid of selected) {
-      const el = root?.querySelector<HTMLInputElement>(`input[data-score-for="${pid}"]`)
+      const el = rootEl?.querySelector<HTMLInputElement>(`input[data-score-for="${pid}"]`)
       if (el) liveScores[pid] = el.value
     }
-    const liveNotes = root?.querySelector<HTMLTextAreaElement>('#notes')?.value ?? notes
+    const liveNotes = rootEl?.querySelector<HTMLTextAreaElement>('#notes')?.value ?? notes
     if (catan) {
       const bad = selected.find((pid) => !isValidCatanScore(scoreFor(pid, liveScores[pid])))
       if (bad) return setError(`Catan scores are whole numbers from 0 to ${MAX_CATAN_VP} VP (check ${data.players.find((p) => p.id === bad)?.name ?? 'the scores'}).`)
     }
-    const computed = override
-      ? results
-      : computeResults(game.scoring_type, selected.map((pid) => ({ player_id: pid, score: scoreFor(pid, liveScores[pid]) })), { winners, coopWon })
-    if (catan) {
-      const problem = catanResultProblem(computed, override)
-      if (problem) return setError(problem)
+    let finalResults: ComputedResult[]
+    if (root) {
+      const setup = rootSetupProblem(rootPicks, nameOf)
+      if (setup) return setError(setup)
+      const bad = selected.find((pid) => !isValidRootVP(scoreFor(pid, liveScores[pid])))
+      if (bad) return setError(`Enter ${nameOf(bad)}'s VP: a whole number from 0 to ${MAX_ROOT_VP}.`)
+      const entries = selected.map((pid) => ({ player_id: pid, score: scoreFor(pid, liveScores[pid]), faction: factionOf(custom[pid]) }))
+      let rootWon: string[]
+      if (rootEnd === 'points' && override) {
+        rootWon = selected.filter((pid) => manual[pid]?.is_winner)
+        if (rootWon.length !== 1) return setError(ROOT_ONE_WINNER_MESSAGE)
+      } else {
+        const outcome = rootWinners(entries, rootEnd, rootSelection)
+        if (outcome.problem) return setError(outcome.problem)
+        rootWon = outcome.winners
+      }
+      finalResults = rootRanks(entries, rootWon)
+    } else {
+      const computed = override
+        ? results
+        : computeResults(game.scoring_type, selected.map((pid) => ({ player_id: pid, score: scoreFor(pid, liveScores[pid]) })), { winners, coopWon })
+      if (catan) {
+        const problem = catanResultProblem(computed, override)
+        if (problem) return setError(problem)
+      }
+      // Catan has one winner: a player who tied for first but didn't win is ranked below them.
+      finalResults = catan && override ? ranksFromWinners(computed) : computed
     }
-    // Catan has one winner: a player who tied for first but didn't win is ranked below them.
-    const finalResults = catan && override ? ranksFromWinners(computed) : computed
     setError(null)
     setScores(liveScores)
     setNotes(liveNotes)
@@ -302,6 +431,7 @@ export default function LogGame() {
           notes: liveNotes.trim() || null,
           coop_won: game.scoring_type === 'coop' ? coopWon : null,
           expansions: saveExpansions,
+          game_options: root ? rootGameOptions(rootMap, rootEnd) : {},
         },
         finalResults.map((r) => ({
           player_id: r.player_id,
@@ -387,6 +517,19 @@ export default function LogGame() {
         <label className="label" htmlFor="date">Date</label>
         <input id="date" type="date" className="input" value={date} max={todayISO()} onChange={(e) => setDate(e.target.value)} />
       </section>
+
+      {/* Map (Root) */}
+      {root && (
+        <section className="mb-5">
+          <label className="label" htmlFor="root-map">Map</label>
+          <select id="root-map" className="input min-h-11" value={rootMap} onChange={(e) => setRootMap(e.target.value as RootMap)}>
+            {ROOT_MAPS.map((m) => (
+              <option key={m.id} value={m.id}>{m.name}</option>
+            ))}
+          </select>
+          <p className="muted mt-1.5 text-xs">2 to 6 players, first to 30 VP wins</p>
+        </section>
+      )}
 
       {/* Expansions (Clank! only) */}
       {clank && (
@@ -489,9 +632,9 @@ export default function LogGame() {
         <section className="mb-5">
           <div className="mb-1.5 flex items-center justify-between">
             <span className="label mb-0">
-              {scoreBased ? 'Scores' : game.scoring_type === 'win_loss' ? (fourSouls ? 'Tap the winner' : 'Tap the winner(s)') : 'Players'}
+              {root ? 'Factions and VP' : scoreBased ? 'Scores' : game.scoring_type === 'win_loss' ? (fourSouls ? 'Tap the winner' : 'Tap the winner(s)') : 'Players'}
             </span>
-            {game.scoring_type !== 'coop' && (
+            {game.scoring_type !== 'coop' && (!root || rootEnd === 'points') && (
               <button
                 type="button"
                 className="flex items-center gap-1 text-xs font-semibold text-brand-500"
@@ -511,6 +654,9 @@ export default function LogGame() {
             <Warning>Tied for first. Only one player can win in Catan: tap "Adjust results" and mark the winner.</Warning>
           )}
           {catan && nobodyReachedTarget(selected.map(parsed), target) && <Warning>Nobody reached {target} VP</Warning>}
+          {root && rootEnd === 'points' && !override && rootTopTie(rootEntries).length > 0 && (
+            <Warning>Tied for first. Only one player can win: tap "Adjust results" and mark the player taking the current turn.</Warning>
+          )}
           <div className="flex flex-col gap-2">
             {orderedPlayers.map((pid) => {
               const p = data.players.find((x) => x.id === pid)
@@ -538,7 +684,7 @@ export default function LogGame() {
                     {scoreBased && (
                       <input
                         type="text"
-                        inputMode={catan ? 'numeric' : 'decimal'}
+                        inputMode={catan || root ? 'numeric' : 'decimal'}
                         enterKeyHint="next"
                         aria-label={`${p.name} score`}
                         data-score-for={pid}
@@ -550,7 +696,7 @@ export default function LogGame() {
                         onChange={(e) =>
                           setScores((s) => ({
                             ...s,
-                            [pid]: catan ? e.target.value.replace(/[^0-9]/g, '').slice(0, 2) : e.target.value.replace(/[^0-9.,-]/g, ''),
+                            [pid]: catan || root ? e.target.value.replace(/[^0-9]/g, '').slice(0, 2) : e.target.value.replace(/[^0-9.,-]/g, ''),
                           }))
                         }
                       />
@@ -578,7 +724,8 @@ export default function LogGame() {
 
                   {override && (
                     <div className="mt-3 flex items-center gap-3 border-t border-slate-200 pt-3 dark:border-white/10">
-                      <label className="flex items-center gap-2 text-sm font-semibold">
+                      {/* Root ranks everyone but the winner by VP, so only the winner is picked. */}
+                      {!root && <label className="flex items-center gap-2 text-sm font-semibold">
                         Rank
                         <input
                           type="number"
@@ -590,7 +737,7 @@ export default function LogGame() {
                             setManual((m) => ({ ...m, [pid]: { rank: Math.max(1, Number(e.target.value) || 1), is_winner: m[pid]?.is_winner ?? false } }))
                           }
                         />
-                      </label>
+                      </label>}
                       <button
                         type="button"
                         className={`chip ${isWinner ? 'border-amber-400 bg-amber-400/20' : 'border-slate-300 dark:border-white/15'}`}
@@ -640,6 +787,17 @@ export default function LogGame() {
                     </div>
                   )}
 
+                  {root && (
+                    <RootFactionFields
+                      playerId={pid}
+                      playerName={p.name}
+                      picks={rootPicks}
+                      nameOf={nameOf}
+                      onFaction={(f) => setFaction(pid, f)}
+                      onVagabond={(v) => setVagabondCharacter(pid, v)}
+                    />
+                  )}
+
                   {fourSouls && (
                     <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-white/10">
                       <div className="flex min-w-0 items-center gap-2 text-sm">
@@ -670,6 +828,67 @@ export default function LogGame() {
               )
             })}
           </div>
+        </section>
+      )}
+
+      {/* How a Root game ended */}
+      {root && selected.length > 0 && (
+        <section className="mb-5">
+          <div className="label" id="root-end-label">How did it end?</div>
+          <div role="group" aria-labelledby="root-end-label" className="grid grid-cols-3 gap-1.5">
+            {ROOT_ENDS.map((e) => {
+              const on = rootEnd === e.value
+              return (
+                <button
+                  key={e.value}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => pickEnd(e.value)}
+                  className={`flex min-h-14 min-w-0 flex-col items-center justify-center rounded-xl border-2 px-1 py-1.5 text-center leading-tight transition active:scale-95 ${
+                    on ? 'border-brand-500 bg-brand-500/15 text-brand-700 dark:text-white' : 'border-slate-300 dark:border-white/15'
+                  }`}
+                >
+                  <span className="text-lg leading-none" aria-hidden="true">{e.icon}</span>
+                  <span className="mt-0.5 text-sm font-extrabold whitespace-nowrap">{e.label}</span>
+                </button>
+              )
+            })}
+          </div>
+          {rootEnd === 'dominance' && (
+            <WinnerPicker
+              label="Dominance winner"
+              hint="Who won by Dominance? A Vagabond can't."
+              candidates={selected.filter((pid) => factionOf(custom[pid]) !== VAGABOND)}
+              value={rootWinner}
+              onChange={setRootWinner}
+              custom={custom}
+            />
+          )}
+          {rootEnd === 'coalition' && (
+            <>
+              <WinnerPicker
+                label="Coalition winner"
+                hint="The player who won (not a Vagabond)"
+                candidates={selected.filter((pid) => factionOf(custom[pid]) !== VAGABOND)}
+                value={rootWinner}
+                onChange={setRootWinner}
+                custom={custom}
+              />
+              <WinnerPicker
+                label="Vagabond partner"
+                hint="The Vagabond in the Coalition, who wins too"
+                empty="Nobody plays the Vagabond yet: pick it as a faction first."
+                candidates={selected.filter((pid) => factionOf(custom[pid]) === VAGABOND)}
+                value={rootPartner}
+                onChange={setRootPartner}
+                custom={custom}
+              />
+            </>
+          )}
+          {(() => {
+            const warning = rootWarning(rootEntries, rootEnd, rootPicked)
+            return warning ? <div className="mt-2"><Warning>{warning}</Warning></div> : null
+          })()}
         </section>
       )}
 
@@ -726,6 +945,135 @@ function OutcomePicker({
           </button>
         )
       })}
+    </div>
+  )
+}
+
+/** Root: faction picker, plus the Vagabond character when the faction is the Vagabond. */
+function RootFactionFields({
+  playerId,
+  playerName,
+  picks,
+  nameOf,
+  onFaction,
+  onVagabond,
+}: {
+  playerId: string
+  playerName: string
+  picks: RootPick[]
+  nameOf: (id: string) => string
+  onFaction: (id: string) => void
+  onVagabond: (id: string) => void
+}) {
+  const mine = picks.find((p) => p.player_id === playerId)
+  const faction = findFaction(mine?.faction)
+  return (
+    <div className="mt-3 flex flex-col gap-2 border-t border-slate-200 pt-3 dark:border-white/10">
+      <label className="flex min-w-0 items-center gap-2 text-sm">
+        <span className="muted w-16 shrink-0">Faction</span>
+        <select
+          aria-label={`${playerName} faction`}
+          className="input min-h-11 w-auto min-w-0 flex-1 py-2 font-semibold"
+          style={faction ? { borderLeft: `6px solid ${faction.color}`, color: faction.color } : undefined}
+          value={faction?.id ?? ''}
+          onChange={(e) => onFaction(e.target.value)}
+        >
+          <option value="">Pick a faction</option>
+          {byBox(ROOT_FACTIONS).map((group) => (
+            <optgroup key={group.box} label={group.box}>
+              {group.items.map((f) => {
+                const holders = factionHolders(picks, playerId, f.id)
+                return (
+                  <option key={f.id} value={f.id} disabled={holders.length > 0}>
+                    {f.icon} {f.name}
+                    {holders.length > 0 ? ` (${holders.map(nameOf).join(' & ')})` : ''}
+                  </option>
+                )
+              })}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {faction?.id === VAGABOND && (
+        <label className="flex min-w-0 items-center gap-2 text-sm">
+          <span className="muted w-16 shrink-0">Vagabond</span>
+          <select
+            aria-label={`${playerName} Vagabond`}
+            className="input min-h-11 w-auto min-w-0 flex-1 py-2"
+            value={mine?.vagabond ?? ''}
+            onChange={(e) => onVagabond(e.target.value)}
+          >
+            <option value="">Pick a character</option>
+            {byBox(ROOT_VAGABONDS).map((group) => (
+              <optgroup key={group.box} label={group.box}>
+                {group.items.map((v) => {
+                  const holder = vagabondHolder(picks, playerId, v.id)
+                  return (
+                    <option key={v.id} value={v.id} disabled={!!holder}>
+                      {v.name}
+                      {holder ? ` (${nameOf(holder)})` : ''}
+                    </option>
+                  )
+                })}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      )}
+    </div>
+  )
+}
+
+/** Root: pick one player among the candidates (Dominance winner, Coalition winner or partner). */
+function WinnerPicker({
+  label,
+  hint,
+  empty = 'No player can be picked here.',
+  candidates,
+  value,
+  onChange,
+  custom,
+}: {
+  label: string
+  hint: string
+  empty?: string
+  candidates: string[]
+  value: string | null
+  onChange: (pid: string | null) => void
+  custom: Record<string, CustomValues>
+}) {
+  const { data } = useData()
+  return (
+    <div className="mt-3">
+      <div className="text-sm font-bold">{label}</div>
+      <p className="muted mb-1.5 text-xs">{hint}</p>
+      {candidates.length === 0 ? (
+        <p className="muted text-sm">{empty}</p>
+      ) : (
+        <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+          {candidates.map((pid) => {
+            const p = data.players.find((x) => x.id === pid)
+            if (!p) return null
+            const on = value === pid
+            const f = findFaction(factionOf(custom[pid]))
+            return (
+              <button
+                key={pid}
+                type="button"
+                aria-pressed={on}
+                onClick={() => onChange(on ? null : pid)}
+                className="flex min-h-11 max-w-full min-w-0 items-center gap-1.5 rounded-full border-2 py-1 pr-3 pl-1 text-sm font-bold transition active:scale-95"
+                style={on ? { borderColor: p.color, background: withAlpha(p.color, 0.18) } : { borderColor: 'rgba(148,163,184,.35)' }}
+              >
+                <Avatar player={p} size={28} />
+                <span className="min-w-0 truncate">{p.name}</span>
+                {f && <span aria-hidden="true">{f.icon}</span>}
+                {on && <Crown size={14} className="shrink-0 text-amber-400" fill="currentColor" />}
+              </button>
+            )
+          })}
+        </div>
+      )}
     </div>
   )
 }
@@ -842,7 +1190,8 @@ function parseScore(v: string | undefined) {
  * Keep only values for the game's fields; booleans default to false.
  * Clank! outcome games also keep `outcome` (and the booleans it implies), and
  * games played with Adventuring Party keep the player's character, and
- * Four Souls games keep `character` and `souls`.
+ * Four Souls games keep `character` and `souls`, and Root games keep
+ * `root_faction` (plus `root_vagabond` for a Vagabond).
  */
 function cleanCustom(values: CustomValues, game: Pick<Game, 'name' | 'custom_fields'>, expansions: string[] = []): CustomValues {
   const out: CustomValues = {}
@@ -861,6 +1210,8 @@ function cleanCustom(values: CustomValues, game: Pick<Game, 'name' | 'custom_fie
   }
   // Four Souls: the character (trimmed) and souls (0 to 10).
   if (isFourSouls(game)) Object.assign(out, fourSoulsValues(values))
+  // Root: the faction, and the character of a Vagabond.
+  if (isRoot(game)) Object.assign(out, rootValues(values))
   return out
 }
 

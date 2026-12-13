@@ -24,7 +24,7 @@ function csvCell(v: unknown) {
 export function sessionsToCsv(data: AppData) {
   const players = new Map(data.players.map((p) => [p.id, p]))
   const games = new Map(data.games.map((g) => [g.id, g]))
-  const header = ['session_id', 'date', 'game', 'scoring_type', 'player', 'score', 'rank', 'winner', 'coop_won', 'notes', 'custom_values', 'expansions']
+  const header = ['session_id', 'date', 'game', 'scoring_type', 'player', 'score', 'rank', 'winner', 'coop_won', 'notes', 'custom_values', 'expansions', 'game_options']
   const rows = [header.join(',')]
   for (const s of data.sessions) {
     const g = games.get(s.game_id)
@@ -43,6 +43,7 @@ export function sessionsToCsv(data: AppData) {
           s.notes,
           Object.keys(sp.custom_values ?? {}).length ? sp.custom_values : '',
           (s.expansions ?? []).join(';'),
+          s.game_options && Object.keys(s.game_options).length ? s.game_options : '',
         ]
           .map(csvCell)
           .join(','),
@@ -99,10 +100,11 @@ export function parseImport(text: string): ExportPayload {
     exported_at: String(raw.exported_at ?? ''),
     players: players.map((p) => ({ ...p, archived: !!p.archived })),
     games: games.map((g) => ({ ...g, custom_fields: Array.isArray(g.custom_fields) ? g.custom_fields : [] })),
-    // Exports from before expansions existed have none: import them as [].
+    // Exports from before expansions / game options existed have none: import them as [] / {}.
     sessions: sessions.map((s) => ({
       ...s,
       expansions: Array.isArray(s.expansions) ? s.expansions.filter(isStr) : [],
+      game_options: isObj(s.game_options) ? s.game_options : {},
     })),
     session_players: sps.map((sp) => ({ ...sp, is_winner: !!sp.is_winner, custom_values: sp.custom_values ?? {} })),
   }

@@ -7,7 +7,11 @@ import type { AppData, Game, Player, Session, SessionPlayer } from '../lib/types
 
 const CACHE_KEY = 'bragboard-cache-v1'
 
-export type SessionInput = Pick<Session, 'game_id' | 'played_at' | 'notes' | 'coop_won'> & { id?: string; expansions?: string[] }
+export type SessionInput = Pick<Session, 'game_id' | 'played_at' | 'notes' | 'coop_won'> & {
+  id?: string
+  expansions?: string[]
+  game_options?: Record<string, unknown>
+}
 export type SessionPlayerInput = Omit<SessionPlayer, 'session_id'>
 
 export interface ExportPayload {
@@ -49,17 +53,24 @@ function readCache(): AppData | null {
     const raw = localStorage.getItem(CACHE_KEY)
     if (!raw) return null
     const data = JSON.parse(raw) as AppData
-    // Caches written before expansions existed have no `expansions` on sessions.
+    // Caches written before expansions / game options existed lack them on sessions.
     return { ...data, sessions: (data.sessions ?? []).map(withExpansions) }
   } catch {
     return null
   }
 }
 
-/** Old rows, caches and exports have no expansions: default to none. */
-function withExpansions<T extends { expansions?: unknown }>(s: T): T & { expansions: string[] } {
+/** Old rows, caches and exports have no expansions or game options: default to none. */
+function withExpansions<T extends { expansions?: unknown; game_options?: unknown }>(
+  s: T,
+): T & { expansions: string[]; game_options: Record<string, unknown> } {
   const list = Array.isArray(s.expansions) ? s.expansions.filter((x): x is string => typeof x === 'string') : []
-  return { ...s, expansions: list }
+  return { ...s, expansions: list, game_options: cleanOptions(s.game_options) }
+}
+
+/** game_options as a plain object: anything else (missing, null, an array) becomes {}. */
+export function cleanOptions(v: unknown): Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {}
 }
 
 function num(v: unknown): number | null {
@@ -242,6 +253,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             notes: s.notes,
             coop_won: s.coop_won,
             expansions: s.expansions ?? [],
+            game_options: cleanOptions(s.game_options),
             created_at: existing?.created_at ?? now(),
             players: players.map((p) => ({ ...p, session_id: id })),
           }
@@ -299,7 +311,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       async saveSession(s, players) {
         if (!supabase) return demo.saveSession(s, players)
         const res = check(
-          await requireDb().rpc('save_session', { p_session: { ...s, expansions: s.expansions ?? [] }, p_players: players }),
+          await requireDb().rpc('save_session', {
+            p_session: { ...s, expansions: s.expansions ?? [], game_options: cleanOptions(s.game_options) },
+            p_players: players,
+          }),
         )
         await refresh()
         return res.data as string

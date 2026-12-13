@@ -7,6 +7,8 @@ export interface CharacterRow {
   characterId: string
   name: string
   icon?: string
+  /** Optional accent color for the name (Root factions). */
+  color?: string
   played: number
   wins: number
   winRate: number

@@ -511,6 +511,207 @@ describe('Log a game', () => {
     expect(entry('p2').rank).toBe(2)
   })
 
+  // ------------------------------------------------------------------- Root
+  const factionField = (name: string) => `${name} faction`
+  const pickFaction = (name: string, faction: string) => userEvent.selectOptions(screen.getByLabelText(factionField(name)), faction)
+  const pickVagabond = (name: string, id: string) => userEvent.selectOptions(screen.getByLabelText(`${name} Vagabond`), id)
+  const option = (field: string, value: string) =>
+    within(screen.getByLabelText(field)).getAllByRole('option').find((o) => (o as HTMLOptionElement).value === value) as HTMLOptionElement
+  const errorShown = (text: string | RegExp) => screen.findByText(text, { selector: 'div' })
+
+  it('logs a Root game won by 30 VP: map, factions, Vagabond, VP, one winner', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Root$/, ['Alex', 'Sam', 'Jordan'], factionField)
+    expect((screen.getByLabelText('Map') as HTMLSelectElement).value).toBe('fall')
+    await userEvent.selectOptions(screen.getByLabelText('Map'), 'winter')
+    expect(screen.getByRole('button', { name: /30 VP/ }).getAttribute('aria-pressed')).toBe('true')
+
+    await pickFaction('Alex', 'marquise')
+    // A faction another player took is disabled, with their name.
+    expect(option(factionField('Sam'), 'marquise').disabled).toBe(true)
+    expect(option(factionField('Sam'), 'marquise').textContent).toContain('(Alex)')
+    await pickFaction('Sam', 'eyrie')
+    await userEvent.type(screen.getByLabelText('Alex score'), '31')
+    await userEvent.type(screen.getByLabelText('Sam score'), '24')
+    await userEvent.type(screen.getByLabelText('Jordan score'), '18')
+
+    // Blocked: Jordan has no faction, then no Vagabond character.
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await errorShown('Pick a faction for Jordan.')).toBeTruthy()
+    await pickFaction('Jordan', 'vagabond')
+    expect(option(factionField('Sam'), 'vagabond').disabled).toBe(false) // a second Vagabond is allowed
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await errorShown('Pick a Vagabond character for Jordan.')).toBeTruthy()
+    await pickVagabond('Jordan', 'ranger')
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
+    expect(saved.game_options).toEqual({ map: 'winter', end: 'points' })
+    expect(entry('p1').custom_values).toEqual({ root_faction: 'marquise' })
+    expect(entry('p2').custom_values).toEqual({ root_faction: 'eyrie' })
+    expect(entry('p3').custom_values).toEqual({ root_faction: 'vagabond', root_vagabond: 'ranger' })
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id)).toEqual(['p1'])
+    expect([entry('p1').rank, entry('p2').rank, entry('p3').rank]).toEqual([1, 2, 3])
+    expect([entry('p1').score, entry('p2').score, entry('p3').score]).toEqual([31, 24, 18])
+  })
+
+  it('Root 30 VP: a tie for first needs one winner, a winner under 30 VP only warns', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Root$/, ['Alex', 'Sam'], factionField)
+    await pickFaction('Alex', 'lizards')
+    await pickFaction('Sam', 'duchy')
+    await userEvent.type(screen.getByLabelText('Alex score'), '29')
+    await userEvent.type(screen.getByLabelText('Sam score'), '29')
+    expect(screen.getByText(/Tied for first/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await errorShown(/Only one player can win by points/)).toBeTruthy()
+
+    await userEvent.click(screen.getByRole('button', { name: /Adjust results/ }))
+    const card = (name: string) => screen.getByLabelText(`${name} score`).closest('.card') as HTMLElement
+    await userEvent.click(within(card('Alex')).getByRole('button', { name: /Winner/ }))
+    expect(screen.getByText('The winner has under 30 VP.')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id)).toEqual(['p2'])
+    expect(saved.players.find((p) => p.player_id === 'p1')!.rank).toBe(2)
+  })
+
+  it('logs a Root game won by Dominance: one picked winner, never a Vagabond', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Root$/, ['Alex', 'Sam', 'Jordan'], factionField)
+    await pickFaction('Alex', 'eyrie')
+    await pickFaction('Sam', 'marquise')
+    await pickFaction('Jordan', 'vagabond')
+    await pickVagabond('Jordan', 'tinker')
+    await userEvent.type(screen.getByLabelText('Alex score'), '8')
+    await userEvent.type(screen.getByLabelText('Sam score'), '28')
+    await userEvent.type(screen.getByLabelText('Jordan score'), '20')
+    await userEvent.click(screen.getByRole('button', { name: /Dominance/ }))
+    // No "Adjust results" here: the winner is picked below.
+    expect(screen.queryByRole('button', { name: /Adjust results/ })).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await errorShown('Pick who won by Dominance.')).toBeTruthy()
+    const group = screen.getByRole('group', { name: 'Dominance winner' })
+    expect(within(group).queryByRole('button', { name: /Jordan/ })).toBeNull()
+    await userEvent.click(within(group).getByRole('button', { name: /Alex/ }))
+    expect(screen.getByText(/at least 10 VP/)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
+    expect(saved.game_options).toEqual({ map: 'fall', end: 'dominance' })
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id)).toEqual(['p1'])
+    expect([entry('p1').rank, entry('p2').rank, entry('p3').rank]).toEqual([1, 2, 3])
+    expect(entry('p3').custom_values).toEqual({ root_faction: 'vagabond', root_vagabond: 'tinker' })
+  })
+
+  it('logs a Root Coalition: the winner and the Vagabond partner both win, at rank 1', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Root$/, ['Alex', 'Sam', 'Jordan', 'Riley'], factionField)
+    await userEvent.selectOptions(screen.getByLabelText('Map'), 'gorge')
+    await pickFaction('Alex', 'alliance')
+    await pickFaction('Sam', 'vagabond')
+    await pickVagabond('Sam', 'thief')
+    await pickFaction('Riley', 'vagabond')
+    // Two Vagabonds already: nobody else can take it, and the Thief is taken.
+    expect(option(factionField('Jordan'), 'vagabond').disabled).toBe(true)
+    expect(option(factionField('Jordan'), 'vagabond').textContent).toContain('(Sam & Riley)')
+    expect(option('Riley Vagabond', 'thief').disabled).toBe(true)
+    await pickVagabond('Riley', 'ranger')
+    await pickFaction('Jordan', 'eyrie')
+    for (const [name, vp] of [['Alex', '18'], ['Sam', '15'], ['Jordan', '25'], ['Riley', '10']])
+      await userEvent.type(screen.getByLabelText(`${name} score`), vp)
+
+    await userEvent.click(screen.getByRole('button', { name: /Coalition/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await errorShown('Pick the winning player of the Coalition.')).toBeTruthy()
+    const winnerGroup = screen.getByRole('group', { name: 'Coalition winner' })
+    expect(within(winnerGroup).queryByRole('button', { name: /Sam/ })).toBeNull()
+    await userEvent.click(within(winnerGroup).getByRole('button', { name: /Alex/ }))
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await errorShown('Pick the Vagabond in the Coalition.')).toBeTruthy()
+    const partnerGroup = screen.getByRole('group', { name: 'Vagabond partner' })
+    expect(within(partnerGroup).queryByRole('button', { name: /Jordan/ })).toBeNull()
+    await userEvent.click(within(partnerGroup).getByRole('button', { name: /Sam/ }))
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
+    expect(saved.game_options).toEqual({ map: 'gorge', end: 'coalition' })
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id).sort()).toEqual(['p1', 'p2'])
+    expect([entry('p1').rank, entry('p2').rank, entry('p3').rank, entry('p4').rank]).toEqual([1, 1, 3, 4])
+    expect(entry('p2').custom_values).toEqual({ root_faction: 'vagabond', root_vagabond: 'thief' })
+    expect(entry('p4').custom_values).toEqual({ root_faction: 'vagabond', root_vagabond: 'ranger' })
+    expect(entry('p3').custom_values).toEqual({ root_faction: 'eyrie' })
+  })
+
+  it('editing a Root Coalition restores map, ending, factions, Vagabonds and winners', async () => {
+    function Seed() {
+      const { saveSession } = useData()
+      const navigate = useNavigate()
+      useEffect(() => {
+        void Promise.resolve(
+          saveSession({ game_id: 'g7', played_at: '2025-06-01', notes: null, coop_won: null, game_options: { map: 'marsh', end: 'coalition' } }, [
+            { player_id: 'p1', score: 20, is_winner: true, rank: 1, custom_values: { root_faction: 'corvids' } },
+            { player_id: 'p2', score: 14, is_winner: true, rank: 1, custom_values: { root_faction: 'vagabond', root_vagabond: 'cheat' } },
+            { player_id: 'p3', score: 26, is_winner: false, rank: 3, custom_values: { root_faction: 'keepers' } },
+          ]),
+        ).then((id) => navigate(`/log/${id}`))
+      }, [])
+      return null
+    }
+    renderAt(
+      '/seed',
+      <>
+        <Route path="/seed" element={<Seed />} />
+        {logRoutes}
+      </>,
+    )
+    for (const name of ['Alex', 'Sam', 'Jordan']) await screen.findByLabelText(factionField(name), undefined, { timeout: 5000 })
+    expect((screen.getByLabelText('Map') as HTMLSelectElement).value).toBe('marsh')
+    expect(screen.getByRole('button', { name: /Coalition/ }).getAttribute('aria-pressed')).toBe('true')
+    expect((screen.getByLabelText(factionField('Alex')) as HTMLSelectElement).value).toBe('corvids')
+    expect((screen.getByLabelText('Sam Vagabond') as HTMLSelectElement).value).toBe('cheat')
+    expect(within(screen.getByRole('group', { name: 'Coalition winner' })).getByRole('button', { name: /Alex/ }).getAttribute('aria-pressed')).toBe('true')
+    expect(within(screen.getByRole('group', { name: 'Vagabond partner' })).getByRole('button', { name: /Sam/ }).getAttribute('aria-pressed')).toBe('true')
+
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }))
+    const saved = await readDump()
+    expect(saved.game_options).toEqual({ map: 'marsh', end: 'coalition' })
+    expect(saved.players.filter((p) => p.is_winner).map((p) => p.player_id).sort()).toEqual(['p1', 'p2'])
+    expect(saved.players.find((p) => p.player_id === 'p3')!.rank).toBe(3)
+  })
+
+  it('switching away from Root clears its map, ending and factions', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Root$/, ['Alex', 'Sam'], factionField)
+    await userEvent.selectOptions(screen.getByLabelText('Map'), 'lake')
+    await pickFaction('Alex', 'eyrie')
+    await userEvent.click(screen.getByRole('button', { name: /Dominance/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Ticket to Ride$/ }))
+    expect(screen.queryByLabelText('Map')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /Root$/ }))
+    expect((screen.getByLabelText('Map') as HTMLSelectElement).value).toBe('fall')
+    // Picking Root again preselects last game's players: none of them has a faction yet.
+    const pickers = screen.getAllByLabelText(/ faction$/) as HTMLSelectElement[]
+    expect(pickers.length).toBeGreaterThan(0)
+    expect(pickers.every((s) => s.value === '')).toBe(true)
+    expect(screen.getByRole('button', { name: /30 VP/ }).getAttribute('aria-pressed')).toBe('true')
+  })
+
+  it('a non-Root game saves empty game options', async () => {
+    renderAt('/log', logRoutes)
+    await startGame(/Ticket to Ride$/, ['Alex', 'Sam'], scoreField)
+    await userEvent.type(screen.getByLabelText('Alex score'), '80')
+    await userEvent.type(screen.getByLabelText('Sam score'), '60')
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    expect(saved.game_options).toEqual({})
+    expect(saved.players.every((p) => !('root_faction' in p.custom_values))).toBe(true)
+  })
+
   it('switching away from Catan clears Cities & Knights', async () => {
     renderAt('/log', logRoutes)
     await startGame(/Catan$/, ['Alex'], scoreField)
