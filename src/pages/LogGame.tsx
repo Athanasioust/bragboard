@@ -22,6 +22,7 @@ import {
   outcomeToValues,
   type ClankOutcome,
 } from '../lib/clank'
+import { CLANK_MAPS, PICK_MAP_MESSAGE, clankGameOptions, clankMapOf, isClankBoardGame } from '../lib/games/clank'
 import {
   FOUR_SOULS_CHARACTERS,
   FS_CHARACTER_KEY,
@@ -116,6 +117,8 @@ export default function LogGame() {
   const [rootEnd, setRootEnd] = useState<RootEnd>('points')
   const [rootWinner, setRootWinner] = useState<string | null>(null)
   const [rootPartner, setRootPartner] = useState<string | null>(null)
+  // Clank! (not Catacombs): the map, no default ('' until picked).
+  const [clankMap, setClankMap] = useState('')
 
   const game: Game | undefined = data.games.find((g) => g.id === gameId)
 
@@ -143,6 +146,7 @@ export default function LogGame() {
       )
       setExpansions(g && (isClank(g) || isCatan(g)) && Array.isArray(editing.expansions) ? editing.expansions : [])
       setNotes(editing.notes ?? '')
+      setClankMap(isClankBoardGame(g) ? (clankMapOf(editing)?.id ?? '') : '')
       if (g && isRoot(g)) {
         const options = rootOptions(editing)
         const end = options?.end ?? 'points'
@@ -196,6 +200,7 @@ export default function LogGame() {
       setRootEnd('points')
       setRootWinner(null)
       setRootPartner(null)
+      setClankMap('')
     }
     setGameId(id)
     setOverride(false)
@@ -219,6 +224,7 @@ export default function LogGame() {
   }
 
   const clank = !!game && isClank(game)
+  const clankBoard = isClankBoardGame(game)
   const outcomeGame = isClankOutcomeGame(game)
   const party = clank && expansions.includes(ADVENTURING_PARTY)
   const fourSouls = isFourSouls(game)
@@ -364,6 +370,7 @@ export default function LogGame() {
     if (selected.length === 0) return setError('Pick at least one player.')
     if (game.scoring_type === 'coop' && coopWon === null) return setError('Did you win or lose?')
     if (game.scoring_type === 'win_loss' && !override && winners.length === 0) return setError('Tap who won.')
+    if (clankBoard && !clankMap) return setError(PICK_MAP_MESSAGE)
     if (outcomeGame) {
       const missing = selected.find((pid) => outcomeFromValues(custom[pid]) === null)
       if (missing) return setError(`Pick how ${data.players.find((p) => p.id === missing)?.name ?? 'every player'} ended the game`)
@@ -431,7 +438,7 @@ export default function LogGame() {
           notes: liveNotes.trim() || null,
           coop_won: game.scoring_type === 'coop' ? coopWon : null,
           expansions: saveExpansions,
-          game_options: root ? rootGameOptions(rootMap, rootEnd) : {},
+          game_options: root ? rootGameOptions(rootMap, rootEnd) : clankBoard && clankMap ? clankGameOptions(clankMap) : {},
         },
         finalResults.map((r) => ({
           player_id: r.player_id,
@@ -528,6 +535,28 @@ export default function LogGame() {
             ))}
           </select>
           <p className="muted mt-1.5 text-xs">2 to 6 players, first to 30 VP wins</p>
+        </section>
+      )}
+
+      {/* Map (Clank!, not Catacombs) */}
+      {clankBoard && (
+        <section className="mb-5">
+          <label className="label" htmlFor="clank-map">Map</label>
+          <select
+            id="clank-map"
+            className="input min-h-11"
+            value={clankMap}
+            onChange={(e) => setClankMap(e.target.value)}
+          >
+            <option value="">Pick the map</option>
+            {byBox(CLANK_MAPS).map((group) => (
+              <optgroup key={group.box} label={group.box}>
+                {group.items.map((m) => (
+                  <option key={m.id} value={m.id}>{m.name}</option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
         </section>
       )}
 

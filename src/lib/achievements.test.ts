@@ -128,7 +128,7 @@ describe('Clank! achievements', () => {
 })
 
 describe('more Clank! achievements', () => {
-  type Flags = Record<string, Record<string, boolean>>
+  type Flags = Record<string, CustomValues>
   const catacombs = { ...game('catacombs', 'high_wins'), name: 'Clank! Catacombs' }
   const games = [...allGames, catacombs]
   const ids = (sessions: Session[], playerId: string) => earnedIds(sessions, playerId, games)
@@ -148,10 +148,15 @@ describe('more Clank! achievements', () => {
     expect(ids(s, 'a')).toContain('dungeon-lord')
   })
 
-  it('Smash and Grab: win without escaping or being knocked out', () => {
-    expect(ids([cl(0, { a: 10, b: 5 }, { b: ESC })], 'a')).toContain('smash-and-grab')
+  it('Saved by the Villagers (smash-and-grab): win after being rescued above the Depths', () => {
+    const RESCUED = { outcome: 'rescued' }
+    expect(ids([cl(0, { a: 10, b: 5 }, { a: RESCUED, b: ESC })], 'a')).toContain('smash-and-grab')
+    // Old sessions: all booleans false means rescued.
+    expect(ids([cl(0, { a: 10, b: 5 }, { a: { escaped: false, knocked_out_in_depths: false }, b: ESC })], 'a')).toContain('smash-and-grab')
     expect(ids([cl(0, { a: 10, b: 5 }, { a: ESC })], 'a')).not.toContain('smash-and-grab')
-    expect(ids([cl(0, { a: 10, b: 5 })], 'b')).not.toContain('smash-and-grab')
+    // Rescued but lost, or no outcome stored at all.
+    expect(ids([cl(0, { a: 5, b: 10 }, { a: RESCUED })], 'a')).not.toContain('smash-and-grab')
+    expect(ids([cl(0, { a: 10, b: 5 })], 'a')).not.toContain('smash-and-grab')
     expect(ids([session(high, day(0), { a: 10, b: 5 })], 'a')).not.toContain('smash-and-grab')
   })
 
@@ -197,10 +202,12 @@ describe('more Clank! achievements', () => {
     expect(ids(s.slice(1), 'a')).not.toContain('dragons-favorite-meal')
   })
 
-  it('Master Thief after 5 mastery tokens', () => {
-    const s = Array.from({ length: 5 }, (_, i) => cl(i, { a: 5, b: 10 }, { a: { mastery_token: true } }))
+  it('Master Thief after 15 escapes (no longer the mastery token)', () => {
+    const s = Array.from({ length: 15 }, (_, i) => cl(i, { a: 5, b: 10 }, { a: ESC }))
     expect(ids(s, 'a')).toContain('master-thief')
     expect(ids(s.slice(1), 'a')).not.toContain('master-thief')
+    const tokens = Array.from({ length: 15 }, (_, i) => cl(i, { a: 5, b: 10 }, { a: { mastery_token: true } }))
+    expect(ids(tokens, 'a')).not.toContain('master-thief')
   })
 
   it('So Close: escaped with the mastery token but finished last', () => {
@@ -354,7 +361,7 @@ describe('Four Souls achievements', () => {
 
 describe('extensibility', () => {
   it('accepts custom achievement definitions', () => {
-    const firstWin: AchievementDef = { id: 'first-win', name: 'First blood', description: 'Win a game', icon: '🩸', check: (c) => c.won }
+    const firstWin: AchievementDef = { id: 'first-win', name: 'First blood', description: 'Win a game', icon: '🩸', game: 'general', check: (c) => c.won }
     const earned = computeAchievements(appData(players, allGames, wins(2, 'a', 'b')), [...ACHIEVEMENTS, firstWin])
     expect(earned.filter((e) => e.achievement.id === 'first-win').map((e) => e.playerId)).toEqual(['a'])
   })
@@ -395,7 +402,7 @@ describe('Root achievements', () => {
 
   it('every Root badge has a root- id', () => {
     const rootIds = ACHIEVEMENTS.filter((a) => a.id.startsWith('root-')).map((a) => a.id)
-    expect(rootIds).toHaveLength(16)
+    expect(rootIds).toHaveLength(17)
   })
 
   it('Woodland Ruler: win with 5 different factions, not 4', () => {
@@ -443,11 +450,14 @@ describe('Root achievements', () => {
     expect(ids(all)).toContain('root-full-woodland')
   })
 
-  it('Landslide: win with 35+ VP', () => {
-    expect(ids([win(0, 'eyrie', { vp: 35 })])).toContain('root-landslide')
-    expect(ids([win(0, 'eyrie', { vp: 34 })])).not.toContain('root-landslide')
-    // 35 VP without winning doesn't count.
-    expect(ids([rg(0, { a: [35, 'eyrie'], b: [20, 'marquise'] }, { end: 'dominance', winners: ['b'] })])).not.toContain('root-landslide')
+  it('Overrun (root-landslide): win by 30 VP, 10+ VP ahead of second place', () => {
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [20, 'marquise'], c: [5, 'alliance'] })])).toContain('root-landslide')
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [21, 'marquise'], c: [5, 'alliance'] })])).not.toContain('root-landslide')
+    // Not by Dominance, and not when losing.
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [5, 'marquise'] }, { end: 'dominance', winners: ['a'] })])).not.toContain('root-landslide')
+    expect(ids([rg(0, { a: [5, 'eyrie'], b: [30, 'marquise'] })])).not.toContain('root-landslide')
+    // Nobody else has VP stored: no way to tell the gap.
+    expect(ids([rg(0, { a: [30, 'eyrie'], b: [null, 'marquise'] })])).not.toContain('root-landslide')
   })
 
   it('Photo Finish: win by 30 VP while another player had 28+', () => {
@@ -516,5 +526,221 @@ describe('Root achievements', () => {
   it('Root badges ignore other games', () => {
     const other = Array.from({ length: 10 }, (_, i) => session(high, day(i), { a: 40, b: 5 }, { custom: { a: F('eyrie') } }))
     expect(ids(other).filter((id) => id.startsWith('root-'))).toEqual([])
+  })
+})
+
+describe('renamed and fixed badges keep their ids', () => {
+  const byId = (id: string) => ACHIEVEMENTS.find((a) => a.id === id)!
+  it('new names, descriptions and icons', () => {
+    expect(byId('smash-and-grab')).toMatchObject({ name: 'Saved by the Villagers', icon: '🛟' })
+    expect(byId('master-thief').description).toBe('Escape 15 times in Clank! games')
+    expect(byId('explorer')).toMatchObject({ description: 'Win at least once in both Clank! and Clank! Catacombs', icon: '🏺' })
+    expect(byId('root-landslide')).toMatchObject({ name: 'Overrun', icon: '💥' })
+    expect(byId('root-photo-finish').name).toBe('Neck and Neck')
+    expect(byId('root-master-of-disguise').icon).toBe('🥸')
+  })
+})
+
+describe('new general achievements', () => {
+  const g5 = ['g1', 'g2', 'g3', 'g4', 'g5'].map((id) => game(id, 'high_wins'))
+  const games = [...allGames, ...g5]
+  const ids = (sessions: Session[], pid = 'a') => earnedIds(sessions, pid, games)
+  const beats = (n: number, winner: string, loser: string, extra: Record<string, number> = {}) =>
+    session(high, day(n), { [winner]: 10, [loser]: 5, ...extra })
+
+  it('Cursed after 10 losses in a row, not 9', () => {
+    expect(ids(wins(10, 'b', 'a'))).toContain('cursed')
+    expect(ids(wins(9, 'b', 'a'))).not.toContain('cursed')
+    expect(ids([...wins(9, 'b', 'a'), beats(20, 'a', 'b'), ...wins(1, 'b', 'a', 30)])).not.toContain('cursed')
+  })
+
+  it('Centurion after 100 games, not 99', () => {
+    expect(ids(wins(100, 'b', 'a'))).toContain('centurion')
+    expect(ids(wins(99, 'b', 'a'))).not.toContain('centurion')
+  })
+
+  it('Jack of All Games: a win in 5 different games', () => {
+    const won = g5.map((g, i) => session(g, day(i), { a: 10, b: 5 }))
+    expect(ids(won)).toContain('jack-of-all-games')
+    expect(ids(won.slice(1))).not.toContain('jack-of-all-games')
+    // 5 games played but one lost.
+    expect(ids([...won.slice(1), session(g5[0], day(9), { a: 1, b: 5 })])).not.toContain('jack-of-all-games')
+  })
+
+  it('The GOAT: #1 overall right after a game, with at least 5 rated games', () => {
+    expect(ids(wins(5, 'a', 'b'))).toContain('the-goat')
+    expect(ids(wins(4, 'a', 'b'))).not.toContain('the-goat')
+    const earned = computeAchievements(appData(players, games, wins(6, 'a', 'b'))).find((e) => e.achievement.id === 'the-goat')!
+    expect(earned.date).toBe(day(4))
+    // Losing never makes you #1.
+    expect(ids(wins(6, 'a', 'b'), 'b')).not.toContain('the-goat')
+  })
+
+  it('Underdog: win with a pre-game win chance under 25%', () => {
+    expect(ids([...wins(10, 'b', 'a'), beats(20, 'a', 'b')])).toContain('underdog')
+    // About a coin flip after one loss.
+    expect(ids([...wins(1, 'b', 'a'), beats(20, 'a', 'b')])).not.toContain('underdog')
+    // The very first game has no ratings to go on.
+    expect(ids([beats(0, 'a', 'b')])).not.toContain('underdog')
+    // Losing as the underdog doesn't count.
+    expect(ids(wins(11, 'b', 'a'))).not.toContain('underdog')
+  })
+
+  it('Revenge: beat the player who won the previous game you played together', () => {
+    expect(ids([beats(0, 'b', 'a'), beats(1, 'a', 'b')])).toContain('revenge')
+    // Games without b in between do not matter.
+    expect(ids([beats(0, 'b', 'a'), beats(1, 'c', 'a'), beats(2, 'a', 'b')])).toContain('revenge')
+    // A win right after a win is no revenge.
+    expect(ids([beats(0, 'a', 'b'), beats(1, 'a', 'b')])).not.toContain('revenge')
+    // b won last time but a lost again.
+    expect(ids([beats(0, 'b', 'a'), beats(1, 'b', 'a')])).not.toContain('revenge')
+    // The last game together counts, not an older one.
+    expect(
+      computeAchievements(appData(players, games, [beats(0, 'b', 'a'), beats(1, 'c', 'a', { b: 1 }), beats(2, 'a', 'b')])).filter(
+        (e) => e.achievement.id === 'revenge' && e.playerId === 'a',
+      ),
+    ).toHaveLength(0)
+  })
+
+  it('Marathon Night: 5 games on the same day', () => {
+    const sameDay = Array.from({ length: 5 }, () => session(coop, day(3), { a: null, b: null }, { coopWon: true }))
+    expect(ids(sameDay)).toContain('marathon-night')
+    expect(ids(sameDay.slice(1))).not.toContain('marathon-night')
+    expect(ids(wins(5, 'b', 'a'))).not.toContain('marathon-night')
+  })
+
+  it('Always Second: 2nd place in 5 score games with 3+ players', () => {
+    const second = (n: number) => session(high, day(n), { b: 10, a: 7, c: 3 })
+    expect(ids([0, 1, 2, 3, 4].map(second))).toContain('always-second')
+    expect(ids([0, 1, 2, 3].map(second))).not.toContain('always-second')
+    // 2nd of 2 does not count, nor a win / loss game where every loser is "rank 2".
+    expect(ids(wins(5, 'b', 'a'))).not.toContain('always-second')
+    const wlLoss = (n: number) => session(wl, day(n), { a: null, b: null, c: null }, { winners: ['b'] })
+    expect(ids([0, 1, 2, 3, 4].map(wlLoss))).not.toContain('always-second')
+  })
+})
+
+describe('Clank! map achievements and more Clank! badges', () => {
+  const catacombs = { ...game('catacombs', 'high_wins'), name: 'Clank! Catacombs' }
+  const games = [...allGames, catacombs]
+  const ids = (sessions: Session[], pid = 'a') => earnedIds(sessions, pid, games)
+  const ESC = { outcome: 'escaped' }
+  const DEPTHS = { outcome: 'depths' }
+  const RESCUED = { outcome: 'rescued' }
+  const onMap = (n: number, map: string | null, scores: Record<string, number> = { a: 10, b: 5 }, custom: Record<string, CustomValues> = {}, g = clank) =>
+    session(g, day(n), scores, { custom, gameOptions: map ? { map } : {} })
+
+  it('Cartographer: 5 different maps; unknown maps and Catacombs never count', () => {
+    const five = ['day', 'night', 'sunken_a', 'mummy_b', 'temple'].map((m, i) => onMap(i, m))
+    expect(ids(five)).toContain('clank-cartographer')
+    expect(ids(five.slice(1))).not.toContain('clank-cartographer')
+    expect(ids([...five.slice(1), onMap(9, 'day')])).toContain('clank-cartographer')
+    expect(ids([...five.slice(1), onMap(9, 'temple')])).not.toContain('clank-cartographer')
+    expect(ids([...five.slice(1), onMap(9, null), onMap(10, 'atlantis')])).not.toContain('clank-cartographer')
+    expect(ids([...five.slice(1), onMap(9, 'jungle', undefined, {}, catacombs)])).not.toContain('clank-cartographer')
+  })
+
+  it('Night Owl: 3 wins on the Night map', () => {
+    const nights = [0, 1, 2].map((n) => onMap(n, 'night'))
+    expect(ids(nights)).toContain('clank-night-owl')
+    expect(ids(nights.slice(1))).not.toContain('clank-night-owl')
+    expect(ids([...nights.slice(1), onMap(5, 'day')])).not.toContain('clank-night-owl')
+    expect(ids([...nights.slice(1), onMap(5, 'night', { a: 1, b: 5 })])).not.toContain('clank-night-owl')
+  })
+
+  it('Survivor: 10 Clank! games in a row without dying in the Depths', () => {
+    const safe = (n: number) => onMap(n, 'day', { a: 5, b: 10 }, { a: n % 2 ? ESC : RESCUED })
+    const ten = Array.from({ length: 10 }, (_, i) => safe(i))
+    expect(ids(ten)).toContain('clank-survivor')
+    expect(ids(ten.slice(1))).not.toContain('clank-survivor')
+    // Catacombs counts too, other games in between don't matter.
+    expect(ids([...ten.slice(1), session(high, day(20), { a: 1, b: 2 }), onMap(21, null, { a: 5, b: 10 }, { a: ESC }, catacombs)])).toContain('clank-survivor')
+    // Dying breaks it.
+    expect(ids([...ten.slice(0, 5), onMap(30, 'day', { a: 0, b: 10 }, { a: DEPTHS }), ...ten.slice(5)])).not.toContain('clank-survivor')
+  })
+
+  it('Dragon Slayer: 15 Clank! wins', () => {
+    const won = Array.from({ length: 15 }, (_, i) => onMap(i, 'day'))
+    expect(ids(won)).toContain('clank-dragon-slayer')
+    expect(ids(won.slice(1))).not.toContain('clank-dragon-slayer')
+  })
+
+  it('Lucky Escape: escape and win while everyone else died in the Depths', () => {
+    expect(ids([onMap(0, 'day', { a: 10, b: 0, c: 0 }, { a: ESC, b: DEPTHS, c: DEPTHS })])).toContain('clank-lucky-escape')
+    expect(ids([onMap(0, 'day', { a: 10, b: 5, c: 0 }, { a: ESC, b: RESCUED, c: DEPTHS })])).not.toContain('clank-lucky-escape')
+    expect(ids([onMap(0, 'day', { a: 10, b: 0 }, { a: RESCUED, b: DEPTHS })])).not.toContain('clank-lucky-escape')
+    // Solo game: there is nobody else.
+    expect(ids([onMap(0, 'day', { a: 10 }, { a: ESC })])).not.toContain('clank-lucky-escape')
+  })
+})
+
+describe('Catan, Four Souls and Root achievements', () => {
+  const catan = { ...game('catan', 'high_wins'), name: 'Catan' }
+  const fs = { ...game('fs', 'win_loss'), name: 'Four Souls' }
+  const root = { ...game('root', 'high_wins'), name: 'Root' }
+  const five = ['a', 'b', 'c', 'd', 'e'].map(player)
+  const games = [...allGames, catan, fs, root]
+  const ids = (sessions: Session[], pid = 'a') =>
+    computeAchievements(appData(five, games, sessions))
+      .filter((e) => e.playerId === pid)
+      .map((e) => e.achievement.id)
+  const ct = (n: number, a: number, b: number, ck = false) => session(catan, day(n), { a, b }, { expansions: ck ? ['cities_knights'] : [] })
+
+  it('Settler of Catan: 5 Catan wins', () => {
+    const won = [0, 1, 2, 3, 4].map((n) => ct(n, 10, 6))
+    expect(ids(won)).toContain('catan-settler')
+    expect(ids(won.slice(1))).not.toContain('catan-settler')
+  })
+
+  it('Knight of Catan: a win with Cities & Knights', () => {
+    expect(ids([ct(0, 13, 8, true)])).toContain('catan-knight')
+    expect(ids([ct(0, 10, 8)])).not.toContain('catan-knight')
+    expect(ids([ct(0, 8, 13, true)])).not.toContain('catan-knight')
+  })
+
+  it('Exactly Enough: win with exactly the target', () => {
+    expect(ids([ct(0, 10, 8)])).toContain('catan-exactly-enough')
+    expect(ids([ct(0, 13, 8, true)])).toContain('catan-exactly-enough')
+    expect(ids([ct(0, 11, 8)])).not.toContain('catan-exactly-enough')
+    expect(ids([ct(0, 10, 8, true)])).not.toContain('catan-exactly-enough')
+  })
+
+  it('One Turn Short: lose with target minus 1', () => {
+    expect(ids([ct(0, 9, 10)])).toContain('catan-one-turn-short')
+    expect(ids([ct(0, 12, 13, true)])).toContain('catan-one-turn-short')
+    expect(ids([ct(0, 8, 10)])).not.toContain('catan-one-turn-short')
+    expect(ids([ct(0, 9, 10, true)])).not.toContain('catan-one-turn-short')
+  })
+
+  it('Overachiever: win with target plus 2 or more', () => {
+    expect(ids([ct(0, 12, 8)])).toContain('catan-overachiever')
+    expect(ids([ct(0, 11, 8)])).not.toContain('catan-overachiever')
+    expect(ids([ct(0, 14, 8, true)])).not.toContain('catan-overachiever')
+    expect(ids([ct(0, 15, 8, true)])).toContain('catan-overachiever')
+  })
+
+  const fsg = (n: number, winner: string, character?: string) =>
+    session(fs, day(n), { a: null, b: null }, { winners: [winner], custom: character ? { [winner]: { character, souls: 4 } } : {} })
+
+  it('Soul Lord: 5 Four Souls wins', () => {
+    const won = [0, 1, 2, 3, 4].map((n) => fsg(n, 'a'))
+    expect(ids(won)).toContain('fs-soul-lord')
+    expect(ids(won.slice(1))).not.toContain('fs-soul-lord')
+  })
+
+  it('Shapeshifter: wins with 5 different characters (case-insensitive)', () => {
+    const won = ['Isaac', 'Maggy', 'Cain', 'Judas', 'Eve'].map((c, i) => fsg(i, 'a', c))
+    expect(ids(won)).toContain('fs-shapeshifter')
+    expect(ids([...won.slice(0, 4), fsg(9, 'a', 'ISAAC ')])).not.toContain('fs-shapeshifter')
+    // Playing a character without winning doesn't count.
+    expect(ids([...won.slice(0, 4), fsg(9, 'b', 'Eve')])).not.toContain('fs-shapeshifter')
+  })
+
+  it('Underdog of the Woods: win a Root game with 5+ players', () => {
+    const big = session(root, day(0), { a: 30, b: 20, c: 15, d: 10, e: 5 }, { gameOptions: { map: 'fall', end: 'points' } })
+    expect(ids([big])).toContain('root-underdog-of-the-woods')
+    expect(ids([big], 'b')).not.toContain('root-underdog-of-the-woods')
+    const four = session(root, day(0), { a: 30, b: 20, c: 15, d: 10 }, { gameOptions: { map: 'fall', end: 'points' } })
+    expect(ids([four])).not.toContain('root-underdog-of-the-woods')
   })
 })

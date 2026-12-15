@@ -7,6 +7,7 @@ import { num } from '../lib/format'
 import { Avatar } from './ui'
 import { ADVENTURING_PARTY, findExpansion, hasExpansion, isClank } from '../lib/clank'
 import { CITIES_KNIGHTS, catanExpansionName, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
+import { clankMapName, isClankBoardGame } from '../lib/games/clank'
 import { endInfo, factionOf, findFaction, isRoot, rootOptions } from '../lib/games/root'
 
 export function SessionCard({ session }: { session: Session }) {
@@ -17,6 +18,7 @@ export function SessionCard({ session }: { session: Session }) {
   const coop = game?.scoring_type === 'coop'
   const scoreBased = game?.scoring_type === 'high_wins' || game?.scoring_type === 'low_wins'
   const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
+  const clankMap = isClankBoardGame(game) ? clankMapName(session) : null
   const citiesKnights = isCatan(game) && isCitiesKnightsSession(session)
   const rootEnd = isRoot(game) ? rootOptions(session)?.end : undefined
   const winnerFactions = isRoot(game) ? winners.map((w) => findFaction(factionOf(w.custom_values))).filter((f) => !!f) : []
@@ -29,6 +31,11 @@ export function SessionCard({ session }: { session: Session }) {
           <div className="muted flex min-w-0 items-center gap-1.5 text-xs">
             <span className="shrink-0">{relativeDay(session.played_at)}</span>
             {session.notes && <StickyNote size={12} className="shrink-0" />}
+            {clankMap && (
+              <span className="truncate rounded-full bg-slate-200 px-1.5 py-px text-[10px] font-bold dark:bg-white/10" title={clankMap}>
+                {clankMap}
+              </span>
+            )}
             {party && (
               <span className="truncate rounded-full bg-brand-500/15 px-1.5 py-px text-[10px] font-bold text-brand-600 dark:text-brand-400">
                 {findExpansion(ADVENTURING_PARTY)?.name}

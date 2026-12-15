@@ -16,6 +16,7 @@ import {
 import { START_RATING } from '../lib/elo'
 import { biggestUpset, eloPredictionAccuracy, highestRatingEver } from '../lib/eloStats'
 import { characterStats, escapeValue, knockoutsByTableSize, riskProfile, usesAdventuringParty } from '../lib/clankStats'
+import { clankMapStats, isClankBoardGame } from '../lib/games/clank'
 import { SOULS_TO_WIN, closestCall, fourSoulsCharacterStats, isFourSouls } from '../lib/games/fourSouls'
 import { averageWinningScore, catanVariantWinRates, hasBothVariants, isCatan, isCitiesKnightsSession, type VariantRecord } from '../lib/games/catan'
 import {
@@ -309,7 +310,7 @@ function GameTab({ data, gameId }: { data: AppData; gameId: string }) {
         </section>
       )}
 
-      {isClank(stats.game) && <ClankStats data={data} gameId={gameId} />}
+      {isClank(stats.game) && <ClankStats data={data} gameId={gameId} maps={isClankBoardGame(stats.game)} />}
       {isFourSouls(stats.game) && <FourSoulsStats data={data} gameId={gameId} />}
       {isCatan(stats.game) && <CatanStats data={data} gameId={gameId} />}
       {isRoot(stats.game) && <RootStats data={data} gameId={gameId} />}
@@ -319,8 +320,9 @@ function GameTab({ data, gameId }: { data: AppData; gameId: string }) {
   )
 }
 
-function ClankStats({ data, gameId }: { data: AppData; gameId: string }) {
+function ClankStats({ data, gameId, maps }: { data: AppData; gameId: string; maps: boolean }) {
   const { players } = useLookups()
+  const mapRows = useMemo(() => (maps ? clankMapStats(data, gameId) : []), [data, gameId, maps])
   const value = useMemo(() => escapeValue(data, gameId), [data, gameId])
   const risk = useMemo(() => riskProfile(data, gameId), [data, gameId])
   const sizes = useMemo(() => knockoutsByTableSize(data, gameId), [data, gameId])
@@ -374,6 +376,35 @@ function ClankStats({ data, gameId }: { data: AppData; gameId: string }) {
             ))}
           </div>
           <p className="muted mt-3 text-xs">Share of players knocked out in the depths, by number of players.</p>
+        </section>
+      )}
+
+      {mapRows.length > 0 && (
+        <section className="card">
+          <h2 className="section-title">By map</h2>
+          <table className="w-full table-fixed text-sm">
+            <thead className="muted text-left text-[11px] uppercase tracking-wide">
+              <tr>
+                <th className="pb-2 font-bold">Map</th>
+                <th className="w-12 pb-2 text-right font-bold">Games</th>
+                <th className="w-12 pb-2 text-right font-bold">Win avg</th>
+                <th className="w-14 pb-2 text-right font-bold">Escaped</th>
+                <th className="w-12 pb-2 text-right font-bold">Depths</th>
+              </tr>
+            </thead>
+            <tbody>
+              {mapRows.map((m) => (
+                <tr key={m.map?.id ?? 'unknown'} className="border-t border-slate-100 dark:border-white/5">
+                  <td className={`py-2 pr-1 leading-tight font-semibold break-words ${m.map ? '' : 'muted'}`}>{m.name}</td>
+                  <td className="py-2 text-right tabular-nums">{m.games}</td>
+                  <td className="py-2 text-right tabular-nums">{m.avgWinningScore === null ? '–' : num(m.avgWinningScore, 0)}</td>
+                  <td className="py-2 text-right tabular-nums">{m.escapeRate === null ? '–' : pct(m.escapeRate)}</td>
+                  <td className="py-2 text-right tabular-nums">{m.depthsRate === null ? '–' : pct(m.depthsRate)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="muted mt-3 text-xs">Average winning score, and the share of players who escaped or died in the Depths.</p>
         </section>
       )}
 

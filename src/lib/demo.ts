@@ -6,6 +6,7 @@ import { FOUR_SOULS_CHARACTERS, FS_CHARACTER_KEY, SOULS_KEY, SOULS_TO_WIN, isFou
 import { CITIES_KNIGHTS, catanTarget } from './games/catan'
 import { ROOT_FACTIONS, ROOT_MAPS, ROOT_VAGABONDS, ROOT_FACTION_KEY, ROOT_VAGABOND_KEY, ROOT_WIN_VP as ROOT_WIN, VAGABOND, rootGameOptions, rootRanks, type RootEnd } from './games/root'
 import { sortSessions } from './stats'
+import { CLANK_MAPS, clankGameOptions } from './games/clank'
 
 /**
  * Deterministic sample data, shown when Supabase isn't configured yet so the
@@ -120,6 +121,16 @@ export function demoData(): AppData {
         }
       }),
     })
+  }
+
+  // Clank! (not Catacombs) maps: a fourth generator, so everything else stays exactly the same.
+  let seed4 = 1907
+  const rand4 = () => {
+    seed4 = (seed4 * 1664525 + 1013904223) % 4294967296
+    return seed4 / 4294967296
+  }
+  for (const s of sessions) {
+    if (s.game_id === 'g1') s.game_options = clankGameOptions(CLANK_MAPS[Math.floor(rand4() * CLANK_MAPS.length)].id)
   }
 
   // Catan: one session about every four weeks, some with Cities & Knights.

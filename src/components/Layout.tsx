@@ -1,6 +1,6 @@
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
 import { Suspense, useEffect } from 'react'
-import { BarChart3, Dices, History, Home, PlusCircle, Settings, Sparkles, Users, WifiOff } from 'lucide-react'
+import { BarChart3, Dices, History, Home, PlusCircle, Settings, Sparkles, Trophy, Users, WifiOff } from 'lucide-react'
 import { useData } from '../state/DataContext'
 
 interface NavItem {
@@ -20,6 +20,7 @@ const MOBILE_NAV: NavItem[] = [
 
 const DESKTOP_NAV: NavItem[] = [
   ...MOBILE_NAV,
+  { to: '/achievements', label: 'Achievements', icon: Trophy },
   { to: '/games', label: 'Games', icon: Dices },
   { to: '/wrapped', label: 'Wrapped', icon: Sparkles },
   { to: '/settings', label: 'Settings', icon: Settings },
@@ -69,12 +70,16 @@ export function Layout() {
       <div className="min-w-0 flex-1">
         {/* Mobile top bar */}
         <header className="pt-safe sticky top-0 z-30 border-b border-slate-200 bg-slate-50/85 backdrop-blur-lg md:hidden dark:border-white/10 dark:bg-[#0b0f1a]/85">
-          <div className="flex h-14 items-center justify-between px-4">
-            <Link to="/" className="flex items-center gap-2 text-lg font-black tracking-tight">
+          <div className="flex h-14 items-center justify-between gap-2 px-4">
+            <Link to="/" className="flex min-w-0 items-center gap-2 text-lg font-black tracking-tight">
               <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="h-7 w-7" />
               Bragboard
             </Link>
-            <div className="flex items-center gap-1">
+            {/* Less used pages, icons only: still fits at 360px wide. */}
+            <div className="flex shrink-0 items-center gap-0.5">
+              <NavLink to="/achievements" className="btn-ghost p-2" aria-label="Achievements" title="Achievements">
+                <Trophy size={20} />
+              </NavLink>
               <NavLink to="/games" className="btn-ghost p-2" aria-label="Games">
                 <Dices size={20} />
               </NavLink>

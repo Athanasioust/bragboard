@@ -205,13 +205,14 @@ describe('Log a game', () => {
     </>
   )
 
-  /** Pick Clank! and exactly the given players. */
-  async function startClank(names: string[]) {
+  /** Pick Clank! and exactly the given players, and the map unless `map` is ''. */
+  async function startClank(names: string[], map = 'day') {
     await userEvent.click(await screen.findByRole('button', { name: /^🎲 ?Clank!$/ }))
     for (const name of ['Alex', 'Sam', 'Jordan', 'Riley', 'Casey']) {
       if (screen.queryByLabelText(`${name} score`)) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
     }
     for (const name of names) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
+    if (map) await userEvent.selectOptions(screen.getByLabelText('Map'), map)
   }
 
   const cardOf = (name: string) => screen.getByLabelText(`${name} score`).closest('.card') as HTMLElement
@@ -257,6 +258,7 @@ describe('Log a game', () => {
 
     const saved = await readDump()
     expect(saved.expansions).toEqual(['adventuring_party'])
+    expect(saved.game_options).toEqual({ map: 'day' })
     const entry = (pid: string) => saved.players.find((p) => p.player_id === pid)!
     // Alex: depths, score forced to 0.
     expect(entry('p1').score).toBe(0)
@@ -333,13 +335,100 @@ describe('Log a game', () => {
     expect(outcomeButton('Sam', /Depths/).getAttribute('aria-pressed')).toBe('true')
     expect(outcomeButton('Jordan', /Rescued/).getAttribute('aria-pressed')).toBe('true')
     expect(screen.queryByLabelText('Alex character')).toBeNull()
+    // Old session without a map: nothing preselected, and saving asks for one.
+    expect((screen.getByLabelText('Map') as HTMLSelectElement).value).toBe('')
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }))
+    expect(await screen.findByText('Pick the map', { selector: 'div' })).toBeTruthy()
+    await userEvent.selectOptions(screen.getByLabelText('Map'), 'sunken_b')
 
     fireEvent.click(screen.getByRole('button', { name: /Save changes/ }))
     const saved = await readDump()
     expect(saved.expansions).toEqual([])
+    expect(saved.game_options).toEqual({ map: 'sunken_b' })
     const alex = saved.players.find((p) => p.player_id === 'p1')!
     expect(alex.custom_values).toMatchObject({ outcome: 'escaped', escaped: true, mastery_token: true })
     expect(saved.players.find((p) => p.player_id === 'p2')!.custom_values.outcome).toBe('depths')
+  })
+
+  it('Clank!: saving is blocked until a map is picked, and the map is saved in game_options', async () => {
+    renderAt('/log', logRoutes)
+    await startClank(['Alex', 'Sam'], '')
+    const map = screen.getByLabelText('Map') as HTMLSelectElement
+    // No default map, grouped by box.
+    expect(map.value).toBe('')
+    expect(within(map).getAllByRole('group').map((g) => g.getAttribute('label'))).toEqual([
+      'Base game',
+      'Sunken Treasures',
+      "The Mummy's Curse",
+      'Expeditions: Gold and Silk',
+      'Expeditions: Temple of the Ape Lords',
+    ])
+    await userEvent.type(screen.getByLabelText('Alex score'), '40')
+    await userEvent.type(screen.getByLabelText('Sam score'), '30')
+    await userEvent.click(outcomeButton('Alex', /Escaped/))
+    await userEvent.click(outcomeButton('Sam', /Rescued/))
+
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    expect(await screen.findByText('Pick the map', { selector: 'div' })).toBeTruthy()
+    expect(screen.queryByTestId('dump')).toBeNull()
+
+    await userEvent.selectOptions(map, 'night')
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    expect(saved.game_options).toEqual({ map: 'night' })
+  })
+
+  it('switching away from Clank! clears its map', async () => {
+    renderAt('/log', logRoutes)
+    await startClank(['Alex'], 'jungle')
+    await userEvent.click(screen.getByRole('button', { name: /Ticket to Ride$/ }))
+    expect(screen.queryByLabelText('Map')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^🎲 ?Clank!$/ }))
+    expect((screen.getByLabelText('Map') as HTMLSelectElement).value).toBe('')
+  })
+
+  it('editing a Clank! session preselects the saved map', async () => {
+    function Seed() {
+      const { saveSession } = useData()
+      const navigate = useNavigate()
+      useEffect(() => {
+        void Promise.resolve(
+          saveSession({ game_id: 'g1', played_at: '2025-06-01', notes: null, coop_won: null, game_options: { map: 'mummy_a' } }, [
+            { player_id: 'p1', score: 40, is_winner: true, rank: 1, custom_values: { outcome: 'escaped', escaped: true, knocked_out_in_depths: false, mastery_token: true } },
+            { player_id: 'p2', score: 20, is_winner: false, rank: 2, custom_values: { outcome: 'rescued', escaped: false, knocked_out_in_depths: false, mastery_token: false } },
+          ]),
+        ).then((id) => navigate(`/log/${id}`))
+      }, [])
+      return null
+    }
+    renderAt(
+      '/seed',
+      <>
+        <Route path="/seed" element={<Seed />} />
+        {logRoutes}
+      </>,
+    )
+    await screen.findByLabelText('Alex score', {}, { timeout: 5000 })
+    await waitFor(() => expect((screen.getByLabelText('Map') as HTMLSelectElement).value).toBe('mummy_a'))
+    fireEvent.click(screen.getByRole('button', { name: /Save changes/ }))
+    expect((await readDump()).game_options).toEqual({ map: 'mummy_a' })
+  })
+
+  it('Clank! Catacombs has no map picker and saves without a map', async () => {
+    renderAt('/log', logRoutes)
+    await userEvent.click(await screen.findByRole('button', { name: /Clank! Catacombs$/ }))
+    for (const name of ['Alex', 'Sam', 'Jordan', 'Riley', 'Casey']) {
+      if (screen.queryByLabelText(`${name} score`)) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
+    }
+    for (const name of ['Alex', 'Sam']) await userEvent.click(screen.getAllByRole('button', { name: new RegExp(name) })[0])
+    expect(screen.queryByLabelText('Map')).toBeNull()
+    await userEvent.type(screen.getByLabelText('Alex score'), '40')
+    await userEvent.type(screen.getByLabelText('Sam score'), '30')
+    await userEvent.click(outcomeButton('Alex', /Escaped/))
+    await userEvent.click(outcomeButton('Sam', /Rescued/))
+    fireEvent.click(screen.getByRole('button', { name: /Save game/ }))
+    const saved = await readDump()
+    expect(saved.game_options).toEqual({})
   })
 
   /** Pick a game and exactly the given players. `field` names a per-player control that shows for selected players. */

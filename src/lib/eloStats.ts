@@ -31,11 +31,13 @@ function replay(data: AppData, gameId?: string): ReplayedSession[] {
   return out
 }
 
-/** The single winner of a rated session, or null for ties / no winner. */
-function soleWinner(r: ReplayedSession): string | null {
-  const winners = r.session.players.filter((p) => p.is_winner && p.player_id in r.point.before)
+/** The single winner among the rated participants, or null for ties / no winner. */
+function soleWinnerOf(session: Session, before: Record<string, number>): string | null {
+  const winners = session.players.filter((p) => p.is_winner && p.player_id in before)
   return winners.length === 1 ? winners[0].player_id : null
 }
+
+const soleWinner = (r: ReplayedSession) => soleWinnerOf(r.session, r.point.before)
 
 /** Average Elo win probability of `playerId` against everyone else rated in the session. */
 export function winChance(before: Record<string, number>, playerId: string): number | null {
@@ -52,18 +54,30 @@ export interface Upset {
 }
 
 /**
- * The win with the lowest pre-game win chance. Sessions where nobody had a
- * rating yet are skipped (no information), as are ties for first.
+ * The sole winner of a rated session and their pre-game win chance. Null when
+ * nobody had a rating yet (no information), for ties for first and without a winner.
+ * `before`: ratings of the rated participants before the session;
+ * `ratedBefore`: those of them who already had a rating.
  */
+export function sessionUpset(
+  session: Session,
+  before: Record<string, number>,
+  ratedBefore: ReadonlySet<string>,
+): { playerId: string; chance: number } | null {
+  if (ratedBefore.size === 0) return null
+  const winner = soleWinnerOf(session, before)
+  if (!winner) return null
+  const chance = winChance(before, winner)
+  return chance === null ? null : { playerId: winner, chance }
+}
+
+/** The win with the lowest pre-game win chance (see sessionUpset for what counts). */
 export function biggestUpset(data: AppData, gameId?: string): Upset | null {
   let best: Upset | null = null
   for (const r of replay(data, gameId)) {
-    if (r.ratedBefore.size === 0) continue
-    const winner = soleWinner(r)
-    if (!winner) continue
-    const chance = winChance(r.point.before, winner)
-    if (chance === null) continue
-    if (!best || chance < best.chance) best = { playerId: winner, chance, session: r.session, game: r.game }
+    const upset = sessionUpset(r.session, r.point.before, r.ratedBefore)
+    if (!upset) continue
+    if (!best || upset.chance < best.chance) best = { ...upset, session: r.session, game: r.game }
   }
   return best
 }

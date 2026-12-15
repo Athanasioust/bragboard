@@ -14,6 +14,7 @@ const PlayerProfile = lazy(() => import('./pages/PlayerProfile'))
 const Games = lazy(() => import('./pages/Games'))
 const Stats = lazy(() => import('./pages/Stats'))
 const Wrapped = lazy(() => import('./pages/Wrapped'))
+const Achievements = lazy(() => import('./pages/Achievements'))
 const Settings = lazy(() => import('./pages/Settings'))
 
 export default function App() {
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="players/:id" element={<PlayerProfile />} />
               <Route path="games" element={<Games />} />
               <Route path="wrapped" element={<Wrapped />} />
+              <Route path="achievements" element={<Achievements />} />
               <Route path="settings" element={<Settings />} />
               <Route path="*" element={<EmptyState icon="🧭" title="Nothing here" />} />
             </Route>

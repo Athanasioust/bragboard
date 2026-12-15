@@ -20,6 +20,7 @@ import {
   outcomeInfo,
   sessionCharacter,
 } from '../lib/clank'
+import { clankMapName, isClankBoardGame } from '../lib/games/clank'
 import { SOULS_TO_WIN, fourSoulsCharacterOf, isFourSouls, soulsOf } from '../lib/games/fourSouls'
 import { CITIES_KNIGHTS, catanExpansionName, catanTarget, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
 import { endInfo, factionOf, findFaction, findMap, findVagabond, isRoot, rootOptions, vagabondOf } from '../lib/games/root'
@@ -42,6 +43,7 @@ export default function SessionDetail() {
   const margin = game ? winningMargin(session, game) : null
   const outcomeGame = isClankOutcomeGame(game)
   const party = !!game && isClank(game) && hasExpansion(session, ADVENTURING_PARTY)
+  const clankBoard = isClankBoardGame(game)
   const fourSouls = isFourSouls(game)
   const catan = isCatan(game)
   const citiesKnights = catan && isCitiesKnightsSession(session)
@@ -76,10 +78,19 @@ export default function SessionDetail() {
             {formatDate(session.played_at, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
           </div>
           {game && <div className="muted text-xs">{SCORING_LABELS[game.scoring_type]}</div>}
-          {party && (
-            <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-bold text-brand-600 dark:text-brand-400">
-              🧭 {findExpansion(ADVENTURING_PARTY)?.name}
-            </span>
+          {(clankBoard || party) && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {clankBoard && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2.5 py-0.5 text-xs font-bold dark:bg-white/10">
+                  🗺️ {clankMapName(session)}
+                </span>
+              )}
+              {party && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-brand-500/15 px-2.5 py-0.5 text-xs font-bold text-brand-600 dark:text-brand-400">
+                  🧭 {findExpansion(ADVENTURING_PARTY)?.name}
+                </span>
+              )}
+            </div>
           )}
           {catan && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">

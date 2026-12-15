@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, Skull, Swords } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Skull, Swords } from 'lucide-react'
 import { useData, useLookups } from '../state/DataContext'
 import {
   customFieldStats,
@@ -12,7 +12,15 @@ import {
 } from '../lib/stats'
 import { computeRatings, START_RATING } from '../lib/elo'
 import { peakRatings } from '../lib/eloStats'
-import { ACHIEVEMENTS, achievementsFor, computeAchievements } from '../lib/achievements'
+import {
+  ACHIEVEMENTS,
+  achievementGroup,
+  achievementsFor,
+  computeAchievements,
+  profileAchievementGroups,
+  type AchievementGroupId,
+  type EarnedAchievement,
+} from '../lib/achievements'
 import { num, pct } from '../lib/format'
 import { formatDate } from '../lib/date'
 import { withAlpha } from '../lib/colors'
@@ -40,6 +48,7 @@ export default function PlayerProfile() {
   const timeline = useMemo(() => playerTimeline(data, id), [data, id])
   const { nemesis, victim } = useMemo(() => rivals(data, id), [data, id])
   const earned = useMemo(() => achievementsFor(computeAchievements(data), id), [data, id])
+  const badgeGroups = useMemo(() => profileAchievementGroups(data, id), [data, id])
   const ratingRows = useMemo(() => (player ? ratingOverTime(data, [id], ratingGame || undefined) : []), [data, id, ratingGame, player])
   const peak = useMemo(() => peakRatings(data, ratingGame || undefined).get(id), [data, id, ratingGame])
   const characters = useMemo(() => playerCharacterStats(data, id), [data, id])
@@ -166,31 +175,12 @@ export default function PlayerProfile() {
         )}
       </section>
 
-      <section className="card">
+      <section>
         <h2 className="section-title">Badges</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          {ACHIEVEMENTS.map((a) => {
-            const e = earnedIds.get(a.id)
-            return (
-              <div
-                key={a.id}
-                className={`flex items-start gap-2.5 rounded-xl border p-2.5 ${
-                  e ? 'border-amber-400/40 bg-amber-400/10' : 'border-slate-200 opacity-45 grayscale dark:border-white/10'
-                }`}
-              >
-                <span className="text-2xl leading-none">{a.icon}</span>
-                <div className="min-w-0">
-                  <div className="text-sm font-bold">{a.name}</div>
-                  <div className="muted text-[11px] leading-tight">{a.description}</div>
-                  {e && (
-                    <Link to={`/session/${e.sessionId}`} className="mt-0.5 block text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                      {formatDate(e.date)}
-                    </Link>
-                  )}
-                </div>
-              </div>
-            )
-          })}
+        <div className="flex flex-col gap-2">
+          {badgeGroups.map((g) => (
+            <BadgeGroup key={g} group={g} earned={earnedIds} />
+          ))}
         </div>
       </section>
 
@@ -248,6 +238,48 @@ export default function PlayerProfile() {
         </section>
       )}
     </div>
+  )
+}
+
+/** One collapsible section of badges (open by default): earned in color, locked greyed out. */
+function BadgeGroup({ group, earned }: { group: AchievementGroupId; earned: Map<string, EarnedAchievement> }) {
+  const info = achievementGroup(group)
+  const list = ACHIEVEMENTS.filter((a) => a.game === group)
+  const unlocked = list.filter((a) => earned.has(a.id)).length
+  return (
+    <details open className="card group">
+      <summary className="-my-1 flex min-h-10 cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden">
+        <span className="text-xl leading-none" aria-hidden="true">{info.icon}</span>
+        <span className="min-w-0 flex-1 truncate font-bold">
+          {info.label} <span className="muted font-semibold">· {unlocked} of {list.length} unlocked</span>
+        </span>
+        <ChevronDown size={18} className="muted shrink-0 transition group-open:rotate-180" aria-hidden="true" />
+      </summary>
+      <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {list.map((a) => {
+          const e = earned.get(a.id)
+          return (
+            <div
+              key={a.id}
+              className={`flex min-w-0 items-start gap-2.5 rounded-xl border p-2.5 ${
+                e ? 'border-amber-400/40 bg-amber-400/10' : 'border-slate-200 opacity-45 grayscale dark:border-white/10'
+              }`}
+            >
+              <span className="text-2xl leading-none">{a.icon}</span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold">{a.name}</div>
+                <div className="muted text-[11px] leading-tight">{a.description}</div>
+                {e && (
+                  <Link to={`/session/${e.sessionId}`} className="mt-0.5 block text-[11px] font-semibold text-amber-600 dark:text-amber-400">
+                    {formatDate(e.date)}
+                  </Link>
+                )}
+              </div>
+            </div>
+          )
+        })}
+      </div>
+    </details>
   )
 }
 
