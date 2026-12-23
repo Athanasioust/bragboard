@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { ArrowLeft, ChevronDown, Skull, Swords } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type Ref } from 'react'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { ArrowLeft, ChevronDown, History, Skull, Swords } from 'lucide-react'
 import { useData, useLookups } from '../state/DataContext'
 import {
   customFieldStats,
@@ -9,6 +9,7 @@ import {
   playerTimeline,
   ratingOverTime,
   rivals,
+  type TimelineEntry,
 } from '../lib/stats'
 import { computeRatings, START_RATING } from '../lib/elo'
 import { peakRatings } from '../lib/eloStats'
@@ -24,7 +25,10 @@ import {
 import { num, pct } from '../lib/format'
 import { formatDate } from '../lib/date'
 import { withAlpha } from '../lib/colors'
-import { Avatar, EmptyState, Stat } from '../components/ui'
+import { filterTimeline, groupByMonth, monthHeading, playerResult, type ResultFilter } from '../lib/history'
+import { rememberScroll } from '../lib/scrollMemory'
+import type { Game } from '../lib/types'
+import { Avatar, EmptyState, Segmented, Stat } from '../components/ui'
 import { PlayerLineChart } from '../components/charts'
 import { SessionCard } from '../components/SessionCard'
 import { CustomFieldStats } from './Stats'
@@ -33,11 +37,15 @@ import { playerCharacterStats } from '../lib/clankStats'
 import { playerAverageSouls, playerFourSoulsCharacterStats } from '../lib/games/fourSouls'
 import { playerRootFactionStats } from '../lib/games/root'
 
+const HISTORY_PAGE = 20
+
 export default function PlayerProfile() {
   const { id = '' } = useParams()
   const { data, loading } = useData()
   const { players, games } = useLookups()
   const navigate = useNavigate()
+  const { key: locationKey } = useLocation()
+  const historyRef = useRef<HTMLElement>(null)
   const [ratingGame, setRatingGame] = useState('')
   const player = players.get(id)
 
@@ -94,8 +102,14 @@ export default function PlayerProfile() {
 
   const earnedIds = new Map(earned.map((e) => [e.achievement.id, e]))
 
+  const jumpToHistory = () => {
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    historyRef.current?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+  }
+
   return (
-    <div className="animate-fade-up flex flex-col gap-4">
+    // Any click may open another page: remember the position so Back can restore it.
+    <div className="animate-fade-up flex flex-col gap-4" onClickCapture={() => rememberScroll(locationKey)}>
       <button className="btn-ghost -mb-2 -ml-3 self-start" onClick={() => navigate(-1)}>
         <ArrowLeft size={18} /> Back
       </button>
@@ -117,6 +131,12 @@ export default function PlayerProfile() {
           </div>
         </div>
       </div>
+
+      {timeline.length > 0 && (
+        <button type="button" className="btn-secondary self-start" onClick={jumpToHistory}>
+          <History size={16} /> Game history ({timeline.length})
+        </button>
+      )}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <Stat label="Rating" value={Math.round(row?.rating ?? START_RATING)} />
@@ -225,19 +245,121 @@ export default function PlayerProfile() {
       )}
 
       {timeline.length > 0 && (
-        <section>
-          <h2 className="section-title">Recent games</h2>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {[...timeline]
-              .reverse()
-              .slice(0, 6)
-              .map((t) => (
-                <SessionCard key={t.session.id} session={t.session} />
-              ))}
-          </div>
-        </section>
+        <GameHistory ref={historyRef} playerId={id} timeline={timeline} games={perGame.map((g) => g.game)} />
       )}
     </div>
+  )
+}
+
+/** Read the history filters from the URL. Unknown values fall back to the defaults. */
+function readHistoryParams(params: URLSearchParams, games: Game[]) {
+  const game = params.get('game')
+  const result = params.get('result')
+  const show = params.get('show') ?? ''
+  const n = /^\d+$/.test(show) ? Number(show) : 0
+  return {
+    gameId: games.find((g) => g.id === game)?.id ?? '',
+    result: (result === 'won' || result === 'lost' ? result : 'all') as ResultFilter,
+    limit: n > 0 && n % HISTORY_PAGE === 0 ? n : HISTORY_PAGE,
+  }
+}
+
+/** Every game of the player, newest first. Filters and list length live in the URL so Back restores them. */
+function GameHistory({
+  ref,
+  playerId,
+  timeline,
+  games,
+}: {
+  ref: Ref<HTMLElement>
+  playerId: string
+  timeline: TimelineEntry[]
+  games: Game[]
+}) {
+  const [params, setParams] = useSearchParams()
+  const { key: locationKey } = useLocation()
+  const { gameId, result, limit } = readHistoryParams(params, games)
+
+  // The router renders URL changes as transitions, so a quick second click can still see
+  // the old params. Build each change on the latest ones instead.
+  const latest = useRef(params)
+  useEffect(() => {
+    latest.current = params
+  }, [params, locationKey])
+
+  const update = (next: { gameId?: string; result?: ResultFilter; limit?: number }) => {
+    // Any change that doesn't set the length goes back to the first page.
+    const v = { ...readHistoryParams(latest.current, games), limit: HISTORY_PAGE, ...next }
+    const p = new URLSearchParams(latest.current)
+    const put = (key: string, value: string) => (value ? p.set(key, value) : p.delete(key))
+    put('game', v.gameId)
+    put('result', v.result === 'all' ? '' : v.result)
+    put('show', v.limit === HISTORY_PAGE ? '' : String(v.limit))
+    latest.current = p
+    setParams(p, { replace: true })
+  }
+  const showMore = () => update({ limit: readHistoryParams(latest.current, games).limit + HISTORY_PAGE })
+
+  const filtered = useMemo(() => filterTimeline(timeline, { gameId, result }).reverse(), [timeline, gameId, result])
+  const won = filtered.filter((t) => playerResult(t.game, t.session, t.entry).won)
+  const wins = won.length
+  // Shown apart because the "Wins" tile leaves co-op games out.
+  const coopWins = won.filter((t) => t.game.scoring_type === 'coop').length
+  const total = filtered.length
+
+  return (
+    // The scroll margin keeps the title clear of the sticky mobile top bar.
+    <section ref={ref} aria-label="Game history" className="scroll-mt-[calc(env(safe-area-inset-top)+4.5rem)] md:scroll-mt-8">
+      <h2 className="section-title mb-0">Game history</h2>
+      <p className="muted mb-3 text-sm tabular-nums" aria-live="polite">
+        {total} {total === 1 ? 'game' : 'games'} · {wins} {wins === 1 ? 'win' : 'wins'}
+        {coopWins > 0 && ` (${coopWins} co-op)`} · {pct(total ? wins / total : 0)}
+      </p>
+      <div className="mb-4 flex flex-col gap-2 sm:flex-row">
+        <select className="input min-w-0 sm:flex-1" aria-label="Game" value={gameId} onChange={(e) => update({ gameId: e.target.value })}>
+          <option value="">All games</option>
+          {games.map((g) => (
+            <option key={g.id} value={g.id}>{g.name}</option>
+          ))}
+        </select>
+        <Segmented<ResultFilter>
+          className="sm:w-64"
+          value={result}
+          onChange={(r) => update({ result: r })}
+          options={[
+            { value: 'all', label: 'All' },
+            { value: 'won', label: 'Won' },
+            { value: 'lost', label: 'Lost' },
+          ]}
+        />
+      </div>
+
+      {total === 0 ? (
+        <EmptyState icon="📜" title="No games match">
+          <button type="button" className="btn-secondary" onClick={() => update({ gameId: '', result: 'all' })}>
+            Clear filters
+          </button>
+        </EmptyState>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {groupByMonth(filtered.slice(0, limit), (t) => t.session.played_at).map((g) => (
+            <section key={g.month}>
+              <h3 className="muted mb-2 text-xs font-bold uppercase tracking-wider">{monthHeading(g.month)}</h3>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {g.items.map((t) => (
+                  <SessionCard key={t.session.id} session={t.session} playerId={playerId} />
+                ))}
+              </div>
+            </section>
+          ))}
+          {total > limit && (
+            <button type="button" className="btn-secondary mx-auto" onClick={showMore}>
+              Show more
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   )
 }
 

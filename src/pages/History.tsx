@@ -3,7 +3,7 @@ import { Filter, X } from 'lucide-react'
 import { useData } from '../state/DataContext'
 import { SessionCard } from '../components/SessionCard'
 import { EmptyState, PageHeader } from '../components/ui'
-import { formatDate } from '../lib/date'
+import { groupByMonth, monthHeading } from '../lib/history'
 
 export default function History() {
   const { data, loading } = useData()
@@ -37,13 +37,7 @@ export default function History() {
   }
 
   // Group by month for easier scanning.
-  const groups: { month: string; items: typeof filtered }[] = []
-  for (const s of filtered.slice(0, limit)) {
-    const m = s.played_at.slice(0, 7)
-    const g = groups[groups.length - 1]
-    if (g && g.month === m) g.items.push(s)
-    else groups.push({ month: m, items: [s] })
-  }
+  const groups = groupByMonth(filtered.slice(0, limit), (s) => s.played_at)
 
   return (
     <div className="animate-fade-up">
@@ -107,7 +101,7 @@ export default function History() {
           {groups.map((g) => (
             <section key={g.month}>
               <h2 className="muted mb-2 text-xs font-bold uppercase tracking-wider">
-                {formatDate(`${g.month}-01`, { month: 'long', year: 'numeric' })}
+                {monthHeading(g.month)}
               </h2>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {g.items.map((s) => (

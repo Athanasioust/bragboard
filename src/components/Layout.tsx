@@ -1,7 +1,8 @@
-import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
+import { NavLink, Outlet, Link, useLocation, useNavigationType } from 'react-router-dom'
 import { Suspense, useEffect } from 'react'
 import { BarChart3, Dices, History, Home, PlusCircle, Settings, Sparkles, Trophy, Users, WifiOff } from 'lucide-react'
 import { useData } from '../state/DataContext'
+import { rememberedScroll } from '../lib/scrollMemory'
 
 interface NavItem {
   to: string
@@ -28,13 +29,15 @@ const DESKTOP_NAV: NavItem[] = [
 
 export function Layout() {
   const { isAdmin, mode, stale } = useData()
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
+  const navigationType = useNavigationType()
   const visible = (items: NavItem[]) => items.filter((i) => !i.adminOnly || isAdmin)
 
   useEffect(() => {
     // Block body on purpose: newer browsers return a Promise from scrollTo,
     // which React would mistake for a cleanup function.
-    window.scrollTo(0, 0)
+    // Back / Forward returns to the remembered position, for pages that save one.
+    window.scrollTo(0, navigationType === 'POP' ? rememberedScroll(key) : 0)
   }, [pathname])
 
   return (

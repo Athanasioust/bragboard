@@ -4,13 +4,15 @@ import type { Session } from '../lib/types'
 import { useLookups } from '../state/DataContext'
 import { relativeDay } from '../lib/date'
 import { num } from '../lib/format'
+import { playerResult } from '../lib/history'
 import { Avatar } from './ui'
 import { ADVENTURING_PARTY, findExpansion, hasExpansion, isClank } from '../lib/clank'
 import { CITIES_KNIGHTS, catanExpansionName, isCatan, isCitiesKnightsSession } from '../lib/games/catan'
 import { clankMapName, isClankBoardGame } from '../lib/games/clank'
 import { endInfo, factionOf, findFaction, isRoot, rootOptions } from '../lib/games/root'
 
-export function SessionCard({ session }: { session: Session }) {
+/** Pass `playerId` to also show how that player did. */
+export function SessionCard({ session, playerId }: { session: Session; playerId?: string }) {
   const { players, games } = useLookups()
   const game = games.get(session.game_id)
   const sorted = [...session.players].sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
@@ -22,6 +24,9 @@ export function SessionCard({ session }: { session: Session }) {
   const citiesKnights = isCatan(game) && isCitiesKnightsSession(session)
   const rootEnd = isRoot(game) ? rootOptions(session)?.end : undefined
   const winnerFactions = isRoot(game) ? winners.map((w) => findFaction(factionOf(w.custom_values))).filter((f) => !!f) : []
+
+  const entry = playerId ? session.players.find((p) => p.player_id === playerId) : undefined
+  const result = game && entry ? playerResult(game, session, entry) : null
 
   return (
     <Link to={`/session/${session.id}`} className="card block transition hover:border-brand-500/50 active:scale-[0.99]">
@@ -97,6 +102,16 @@ export function SessionCard({ session }: { session: Session }) {
             </span>
           )
         })}
+        {result && (
+          <span
+            className={`ml-auto shrink-0 self-center rounded-full px-2.5 py-1 text-xs font-bold ${
+              result.won ? 'bg-green-500/15 text-green-600 dark:text-green-400' : 'bg-slate-200 text-slate-600 dark:bg-white/10 dark:text-slate-300'
+            }`}
+            data-testid="player-result"
+          >
+            {result.label}
+          </span>
+        )}
       </div>
     </Link>
   )
