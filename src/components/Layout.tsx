@@ -1,6 +1,6 @@
 import { NavLink, Outlet, Link, useLocation, useNavigationType } from 'react-router-dom'
 import { Suspense, useEffect } from 'react'
-import { BarChart3, Dices, History, Home, PlusCircle, Settings, Sparkles, Trophy, Users, WifiOff } from 'lucide-react'
+import { Activity, BarChart3, Dices, History, Home, PlusCircle, Settings, Sparkles, Trophy, Users, WifiOff } from 'lucide-react'
 import { useData } from '../state/DataContext'
 import { rememberedScroll } from '../lib/scrollMemory'
 
@@ -22,6 +22,7 @@ const MOBILE_NAV: NavItem[] = [
 const DESKTOP_NAV: NavItem[] = [
   ...MOBILE_NAV,
   { to: '/achievements', label: 'Achievements', icon: Trophy },
+  { to: '/feed', label: 'Live Feed', icon: Activity },
   { to: '/games', label: 'Games', icon: Dices },
   { to: '/wrapped', label: 'Wrapped', icon: Sparkles },
   { to: '/settings', label: 'Settings', icon: Settings },

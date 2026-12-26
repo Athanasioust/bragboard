@@ -3,7 +3,9 @@ import { Link } from 'react-router-dom'
 import { Crown, Flame, PlusCircle, Snowflake, Sparkles } from 'lucide-react'
 import { useData } from '../state/DataContext'
 import { SessionCard } from '../components/SessionCard'
+import { FeedRow } from '../components/FeedRow'
 import { Avatar, EmptyState } from '../components/ui'
+import { achievementFeed } from '../lib/achievementFeed'
 import { leaderboard, playerStreaks } from '../lib/stats'
 import { pct } from '../lib/format'
 import { withAlpha } from '../lib/colors'
@@ -14,6 +16,7 @@ export default function Home() {
   const recent = useMemo(() => [...data.sessions].reverse().slice(0, 5), [data.sessions])
   const board = useMemo(() => leaderboard(data), [data])
   const leader = board[0]
+  const unlocks = useMemo(() => achievementFeed(data).slice(0, 4), [data])
 
   // The most notable active streak: the longest current win streak, else the longest losing streak.
   const streak = useMemo(() => {
@@ -101,6 +104,20 @@ export default function Home() {
           </div>
         )}
       </section>
+
+      {unlocks.length > 0 && (
+        <section aria-label="Live Achievement Feed">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <h2 className="section-title mb-0">Live Achievement Feed</h2>
+            <Link to="/feed" className="shrink-0 text-sm font-semibold text-brand-500">See all</Link>
+          </div>
+          <ul className="card divide-y divide-slate-100 dark:divide-white/5">
+            {unlocks.map((item) => (
+              <FeedRow key={item.key} item={item} showDay />
+            ))}
+          </ul>
+        </section>
+      )}
 
       <Link to="/wrapped" className="card flex items-center gap-3 bg-gradient-to-r from-brand-500/20 to-accent-500/20">
         <Sparkles className="text-accent-500" />

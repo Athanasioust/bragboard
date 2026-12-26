@@ -32,3 +32,7 @@ export function relativeDay(iso: string) {
   if (iso === toISODate(d)) return 'Yesterday'
   return formatDate(iso)
 }
+
+export function formatTime(d: Date) {
+  return d.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+}

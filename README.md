@@ -35,6 +35,7 @@ First-time setup of Supabase, the admin account, GitHub Pages and phone install:
 - **Ratings** are Elo, starting at 1000, computed in the browser from the full history (never stored). Each game is split into pairwise matchups by rank, ties count as half a win, and K = 32 is divided by (players − 1). In win/loss games only winner-vs-loser pairs count. Co-op games don't change ratings.
 - **Wins, win rate, streaks and head-to-head** use competitive games only. **Games played** includes co-op games, and co-op team win rates are shown per game.
 - **Achievements** are computed from history too. To add one, append a definition to `ACHIEVEMENTS` in [`src/lib/achievements.ts`](src/lib/achievements.ts).
+- The **Live Achievement Feed** (`#/feed`) lists every unlock, newest first. It is computed from history as well, and refreshes every minute while open. Times are when the game was logged, and are left out for games added on a later day.
 
 ## Project layout
 

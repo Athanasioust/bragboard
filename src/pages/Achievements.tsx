@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { Activity } from 'lucide-react'
 import { useData, useLookups } from '../state/DataContext'
 import {
   ACHIEVEMENT_GROUPS,
@@ -43,7 +44,15 @@ export default function Achievements() {
 
   return (
     <div className="animate-fade-up">
-      <PageHeader title="🏆 Achievements" subtitle={`${stats.length} badges to unlock`} />
+      <PageHeader
+        title="🏆 Achievements"
+        subtitle={`${stats.length} badges to unlock`}
+        action={
+          <Link to="/feed" className="btn-secondary shrink-0" aria-label="Live Achievement Feed">
+            <Activity size={16} /> Feed
+          </Link>
+        }
+      />
 
       <div className="mb-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by game">
         {[{ id: 'all' as Filter, label: 'All', icon: '' }, ...ACHIEVEMENT_GROUPS].map((g) => {
